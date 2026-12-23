@@ -1,6 +1,6 @@
 {
   "name": "@rolo145/vue-lint-rules",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
   "private": true,
   "license": "UNLICENSED",

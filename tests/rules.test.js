@@ -214,6 +214,13 @@ describe("vue-lint", () => {
     ["no-var", "quotes", "eqeqeq", "prefer-import-meta", "assertions", "vue/html-self-closing"].forEach((rule) => assert.ok(output.includes(rule), rule));
   });
 
+  it("allows let in the head of a for loop", () => {
+    write("loop/a.ts", "export function days(from: Date, to: Date) {\n  const out = [];\n  for (let d = from; d <= to; d.setDate(d.getDate() + 1)) {\n    out.push(d);\n  }\n  return out;\n}\n");
+    assert.deepEqual(run("loop"), { status: 0, output: "" });
+    write("loop/b.ts", "let a = 1;\nexport const b = a;\n");
+    assert.ok(run("loop/b.ts").output.includes("prefer-const"));
+  });
+
   it("fixes scripts and templates", () => {
     write("fix/a.ts", "export const a = 'x'\n");
     write("fix/A.vue", screen("  <p></p>\n  {{ a }}", "const a = 'x'"));

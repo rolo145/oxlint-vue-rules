@@ -84,7 +84,7 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
           "no-console": isProduction ? WARN : OFF,
           "no-debugger": isProduction ? ERROR : OFF,
           "no-var": ERROR,
-          "prefer-const": ERROR,
+          "shared/prefer-const": ERROR,
           eqeqeq: [ERROR, "always"],
           "no-param-reassign": [ERROR, {
             props: true,
@@ -103,8 +103,8 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
         files: ["**/*.vue"],
         rules: {
           ...Object.fromEntries(FILE_LINES.map((name) => [name, OFF])),
-          // The template may write to a variable, so oxlint skips the ones at the top; vueRules checks them.
-          "prefer-const": OFF,
+          // The template may write to a variable, so vueRules checks these.
+          "shared/prefer-const": OFF,
         },
       },
       {
