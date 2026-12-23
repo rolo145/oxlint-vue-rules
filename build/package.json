@@ -1,5 +1,5 @@
 {
-  "name": "vue-lint-rules-build",
+  "name": "oxlint-vue-rules-build",
   "private": true,
   "description": "Sources and tools for src/vendor/. Needed only to take newer versions of the rules.",
   "type": "module",

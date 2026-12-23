@@ -28,6 +28,34 @@ const FILE_LINES = ["eol-last", "no-mixed-spaces-and-tabs", "no-multiple-empty-l
 
 const NO_JSX = Object.fromEntries(Object.entries(layoutRules).filter(([name]) => !name.startsWith("@stylistic/jsx-")));
 
+/** What the scripts' code style changes in the layout rules. Not for .mjs, as the other rules there. */
+const SCRIPT_STYLE = {
+  "@stylistic/indent": [ERROR, 2],
+  "@stylistic/operator-linebreak": [ERROR, "after"],
+};
+
+/** The code style of templates and of the .vue file as a whole. */
+const VUE_STYLE = {
+  ...Object.fromEntries(FILE_LINES.map((name) => [name, layoutRules[name]])),
+  "vue/attribute-hyphenation": [ERROR, "never"],
+  "vue/v-on-event-hyphenation": [ERROR, "always", { autofix: true }],
+  "vue/no-multi-spaces": ERROR,
+  "vue/html-self-closing": [ERROR, {
+    html: { void: "always", normal: "always", component: "always" },
+    svg: "always",
+    math: "always",
+  }],
+  "vue/html-indent": [ERROR, 2],
+  "vue/max-attributes-per-line": [ERROR, {
+    singleline: { max: 1 },
+    multiline: { max: 1 },
+  }],
+  "vue/first-attribute-linebreak": [ERROR, {
+    singleline: "beside",
+    multiline: "below",
+  }],
+};
+
 /**
  * eslint-plugin-vue's rules for mistakes: a wrong v-if, a missing :key, a changed prop. Left out are
  * comment-directive, which only serves the plugin's own processor, and the one that forbids names like Card.
@@ -52,11 +80,12 @@ const path = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 /**
  * The oxlint config for scripts: .ts, .js and the script of .vue files.
  * @param {object} [options]
- * @param {boolean} [options.tests] whether tests follow the assertion style; true by default
+ * @param {boolean} [options.tests] whether tests follow the assertion style; false by default
+ * @param {boolean} [options.style] whether the code style is checked, not only mistakes; true by default
  * @param {string[]} [options.ignore] more files to leave out; what git ignores is never linted
  * @param {object[]} [options.overrides] what only this project needs, as oxlint overrides
  */
-export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
+export function lintConfig({ tests = false, style = true, ignore = [], overrides = [] } = {}) {
   const isProduction = process.env.NODE_ENV === "production";
 
   return {
@@ -69,7 +98,7 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
       { name: "tests", specifier: path("./testStyle.js") },
     ],
     rules: {
-      ...NO_JSX,
+      ...(style ? NO_JSX : {}),
       "shared/no-page-meta-runtime-values": ERROR,
       "shared/prefer-import-meta": ERROR,
     },
@@ -78,8 +107,7 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
         // Not .mjs: the projects' scripts were never checked by these.
         files: ["**/*.{js,ts,vue}"],
         rules: {
-          "@stylistic/indent": [ERROR, 2],
-          "@stylistic/operator-linebreak": [ERROR, "after"],
+          ...(style ? SCRIPT_STYLE : {}),
 
           "no-console": isProduction ? WARN : OFF,
           "no-debugger": isProduction ? ERROR : OFF,
@@ -121,34 +149,19 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
  * The rules for what oxlint cannot see in a .vue file: its template and the file as a whole.
  * They are eslint-plugin-vue's own rules with their names and options, so they can move to oxlint once it runs them.
  * @param {object[]} [own] more rules for .vue files in ESLint's flat config form, such as designRules()
+ * @param {object} [options]
+ * @param {boolean} [options.style] whether the code style is checked, not only mistakes; true by default
  */
-export function vueRules(own = []) {
+export function vueRules(own = [], { style = true } = {}) {
   return [
     {
       files: ["**/*.vue"],
       plugins: PLUGINS,
       rules: {
         ...MISTAKES,
-        ...Object.fromEntries(FILE_LINES.map((name) => [name, layoutRules[name]])),
+        ...(style ? VUE_STYLE : {}),
         "prefer-const": ERROR,
         "script/no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
-        "vue/attribute-hyphenation": [ERROR, "never"],
-        "vue/v-on-event-hyphenation": [ERROR, "always", { autofix: true }],
-        "vue/no-multi-spaces": ERROR,
-        "vue/html-self-closing": [ERROR, {
-          html: { void: "always", normal: "always", component: "always" },
-          svg: "always",
-          math: "always",
-        }],
-        "vue/html-indent": [ERROR, 2],
-        "vue/max-attributes-per-line": [ERROR, {
-          singleline: { max: 1 },
-          multiline: { max: 1 },
-        }],
-        "vue/first-attribute-linebreak": [ERROR, {
-          singleline: "beside",
-          multiline: "below",
-        }],
       },
     },
     // Nuxt puts pages and layouts into a transition, which needs one root element.

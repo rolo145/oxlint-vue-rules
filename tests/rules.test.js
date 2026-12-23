@@ -9,7 +9,7 @@ import { designRules } from "../src/design.js";
 import { vueRules } from "../src/index.js";
 import { createVueLinter, lintVueFiles } from "../src/vueLinter.js";
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "vue-lint-rules-")));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "oxlint-vue-rules-")));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 function write(file, text) {
@@ -23,7 +23,7 @@ write("oxlint.config.ts", `import { lintConfig, vueRules } from ${JSON.stringify
 
 export const vue = vueRules();
 
-export default lintConfig();
+export default lintConfig({ tests: true });
 `);
 
 const components = join(root, "system/components");
@@ -246,6 +246,30 @@ describe("vue-lint", () => {
     assert.equal(run("--fix", "fix").status, 0);
     assert.equal(readFileSync(join(root, "fix/a.ts"), "utf8"), "export const a = \"x\";\n");
     assert.equal(readFileSync(join(root, "fix/A.vue"), "utf8"), screen("  <p />\n  {{ a }}", "const a = \"x\";"));
+  });
+
+  it("leaves the code style and the assertion style alone when a project does not want them", () => {
+    const config = (options, vue) => `import { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\nexport const vue = vueRules(${vue});\nexport default lintConfig(${options});\n`;
+    const lintIn = (folder) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
+      return { status, output: stdout + stderr };
+    };
+    for (const [folder, text] of [["plain", config("{ style: false }", "[], { style: false }")], ["default", config("", "")]]) {
+      write(`${folder}/oxlint.config.ts`, text);
+      write(`${folder}/a.test.ts`, "expect(1).toBe(true);\n");
+    }
+    assert.deepEqual(lintIn("default"), { status: 0, output: "" });
+
+    write("plain/a.ts", "export const a = { b: 'x' }\nexport function c() {\n    return a\n}\n");
+    write("plain/A.vue", "<script setup>\nconst a = 'x'\n</script>\n<template>\n    <my-card :foo-bar=\"a\" id=\"b\"></my-card>\n</template>");
+    assert.deepEqual(lintIn("plain"), { status: 0, output: "" });
+
+    write("plain/b.ts", "var a = 1;\nexport const b = a == 2;\n");
+    write("plain/B.vue", "<template>\n  <p v-for=\"i in 3\">{{ i }}</p>\n</template>\n");
+    const { status, output } = lintIn("plain");
+    assert.equal(status, 1);
+    ["no-var", "eqeqeq", "vue/require-v-for-key"].forEach((rule) => assert.ok(output.includes(rule), rule));
+    assert.ok(!/stylistic/.test(output));
   });
 
   it("finds the same in many files, checked in parallel", () => {

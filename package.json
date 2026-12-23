@@ -1,6 +1,6 @@
 {
-  "name": "@rolo145/vue-lint-rules",
-  "version": "0.5.0",
+  "name": "@rolo145/oxlint-vue-rules",
+  "version": "0.6.0",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
   "keywords": [
     "oxlint",
@@ -16,10 +16,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rolo145/vue-lint-rules.git"
+    "url": "git+https://github.com/rolo145/oxlint-vue-rules.git"
   },
-  "homepage": "https://github.com/rolo145/vue-lint-rules#readme",
-  "bugs": "https://github.com/rolo145/vue-lint-rules/issues",
+  "homepage": "https://github.com/rolo145/oxlint-vue-rules#readme",
+  "bugs": "https://github.com/rolo145/oxlint-vue-rules/issues",
   "publishConfig": {
     "access": "public"
   },

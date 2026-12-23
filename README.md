@@ -1,4 +1,4 @@
-# vue-lint-rules
+# oxlint-vue-rules
 
 One lint setup for Vue and Nuxt projects: [oxlint](https://oxc.rs) for scripts, and `eslint-plugin-vue`'s rules for the
 templates oxlint does not read yet. No ESLint, one command, one config file.
@@ -16,7 +16,7 @@ there and the engine goes away.
 ## Install
 
 ```bash
-npm install --save-dev --save-exact @rolo145/vue-lint-rules
+npm install --save-dev --save-exact @rolo145/oxlint-vue-rules
 ```
 
 It needs Node 22.18 or later. Until version 1.0 a new minor version may add or change rules, so keep the version exact.
@@ -26,7 +26,7 @@ It needs Node 22.18 or later. Until version 1.0 a new minor version may add or c
 `oxlint.config.ts` in the project; oxlint's editor extension reads the same file:
 
 ```ts
-import { lintConfig, vueRules } from "@rolo145/vue-lint-rules";
+import { lintConfig, vueRules } from "@rolo145/oxlint-vue-rules";
 
 export const vue = vueRules();
 
@@ -47,8 +47,15 @@ To stop a deploy on lint errors, run it before the build: `npm run lint && npm r
 ### The rules
 
 Besides mistakes, the rules check one code style: 2 spaces, double quotes, semicolons, trailing commas, one attribute per
-line, self-closing tags and camelCase props in templates. Tests use `.toBeTruthy()` instead of `.toBe(true)`, which
-`tests: false` turns off. Change a rule for one project like this:
+line, self-closing tags and camelCase props in templates. To check only mistakes, turn the style off in both places:
+
+```ts
+export const vue = vueRules([], { style: false });
+
+export default lintConfig({ style: false });
+```
+
+Or change a single rule:
 
 ```ts
 export const vue = vueRules([
@@ -62,7 +69,8 @@ export default lintConfig({
 
 | `lintConfig` option | Meaning |
 |---|---|
-| `tests` | `false` leaves out the assertion style in tests |
+| `style` | `false` leaves out the code style of scripts |
+| `tests` | `true` checks the assertion style in tests: `.toBeTruthy()` instead of `.toBe(true)`, no `wrapper.html()` |
 | `ignore` | more files to leave out, as globs |
 | `overrides` | what only this project needs, as oxlint overrides |
 
@@ -80,7 +88,7 @@ Optional, and made for one folder layout: a Nuxt UI project with screens in `des
 `system/`. Expect it to change. Screens are built only from the system's components and theme tokens:
 
 ```ts
-import { designRules } from "@rolo145/vue-lint-rules/design";
+import { designRules } from "@rolo145/oxlint-vue-rules/design";
 
 export const vue = vueRules(designRules({ components: new URL("system/components/", import.meta.url) }));
 ```
@@ -94,7 +102,7 @@ export const vue = vueRules(designRules({ components: new URL("system/components
 ### In tests
 
 ```ts
-import { createVueLinter } from "@rolo145/vue-lint-rules/vue";
+import { createVueLinter } from "@rolo145/oxlint-vue-rules/vue";
 
 createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line, column, ruleId, severity, message }]
 ```
@@ -103,7 +111,7 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.5.1`).
+3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.6.1`).
 4. `npm publish`
 
 ## The bundled rules

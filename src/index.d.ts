@@ -10,8 +10,10 @@ export type VueRules = {
 }[];
 
 export function lintConfig(options?: {
-  /** Whether tests follow the assertion style; true by default. */
+  /** Whether tests follow the assertion style; false by default. */
   tests?: boolean;
+  /** Whether the code style is checked, not only mistakes; true by default. */
+  style?: boolean;
   /** More files to leave out; what git ignores is never linted. */
   ignore?: string[];
   /** What only this project needs. */
@@ -19,4 +21,7 @@ export function lintConfig(options?: {
 }): OxlintConfig;
 
 /** The rules for the template and the whole .vue file, with the project's own rules after them. */
-export function vueRules(own?: VueRules): VueRules;
+export function vueRules(own?: VueRules, options?: {
+  /** Whether the code style is checked, not only mistakes; true by default. */
+  style?: boolean;
+}): VueRules;
