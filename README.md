@@ -19,7 +19,7 @@ files of two projects are found by both, on the same line.
 The package is private and comes from git, not from npm:
 
 ```bash
-npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.2.0
+npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.2.1
 ```
 
 It needs Node 22.18 or later.
@@ -82,5 +82,5 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.2.1`).
+3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.2.2`).
 4. In each project install the new tag.

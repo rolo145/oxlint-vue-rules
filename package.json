@@ -1,14 +1,23 @@
 {
   "name": "@rolo145/vue-lint-rules",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
-    ".": "./src/index.js",
-    "./design": "./src/design.js",
-    "./vue": "./src/vueLinter.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./design": {
+      "types": "./src/design.d.ts",
+      "default": "./src/design.js"
+    },
+    "./vue": {
+      "types": "./src/vueLinter.d.ts",
+      "default": "./src/vueLinter.js"
+    }
   },
   "files": [
     "src"
