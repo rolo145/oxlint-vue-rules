@@ -1,6 +1,6 @@
 {
   "name": "@rolo145/vue-lint-rules",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
   "private": true,
   "license": "UNLICENSED",
@@ -36,6 +36,7 @@
     "@babel/parser": "8.1.8",
     "@stylistic/eslint-plugin": "5.10.0",
     "@typescript-eslint/scope-manager": "8.76.0",
+    "@typescript-eslint/visitor-keys": "8.76.0",
     "eslint": "10.17.0",
     "eslint-plugin-vue": "10.13.0",
     "oxlint": "1.98.0",

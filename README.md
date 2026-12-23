@@ -11,7 +11,7 @@ One lint setup for my Vue and Nuxt projects. A rule changes here once, and each 
 
 TypeScript is read without the `typescript` package, so a project may use any version of it, 7 included.
 
-`v0.1.0` is the same setup on ESLint. The oxlint version is compared with it: thousands of random mistakes put into the
+`v0.1.0` is the same setup on ESLint. The oxlint version (`v0.2.2`) is compared with it: thousands of random mistakes put into the
 files of two projects are found by both, on the same line.
 
 ## Install
@@ -19,7 +19,7 @@ files of two projects are found by both, on the same line.
 The package is private and comes from git, not from npm:
 
 ```bash
-npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.2.2
+npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.3.0
 ```
 
 It needs Node 22.18 or later.
@@ -50,6 +50,9 @@ neither does a project with rules of its own, because nothing tells that their c
 | `tests` | `false` leaves out the assertion style in tests |
 | `ignore` | more files to leave out, as globs |
 | `overrides` | what only this project needs, as oxlint overrides |
+
+`vueRules()` also holds `eslint-plugin-vue`'s essential rules, which find mistakes: a wrong `v-if`, a missing `:key`, a
+changed prop. They were not in the old copies.
 
 `vueRules(own)` takes more rules for `.vue` files, in the form of an ESLint flat config.
 
@@ -83,5 +86,5 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.2.3`).
+3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.3.1`).
 4. In each project install the new tag.

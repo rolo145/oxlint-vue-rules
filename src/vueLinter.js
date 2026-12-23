@@ -37,9 +37,19 @@ export function createVueLinter(rules, cwd = process.cwd()) {
   const linter = new Linter({ configType: "flat", cwd });
   const config = [language, ...rules];
 
+  const lintText = (code, file) => {
+    try {
+      return linter.verify(code, config, { filename: resolve(cwd, file) }).map(toProblem);
+    } catch (error) {
+      // A rule failed on this file: say which one and go on with the other files.
+      const [message] = String(error.message).split("\n");
+      return [{ line: 1, column: 1, ruleId: error.ruleId ?? null, severity: 2, message: `The rule itself failed: ${message}` }];
+    }
+  };
+
   return {
     /** Problems in one file's text, such as text not saved yet. */
-    lintText: (code, file) => linter.verify(code, config, { filename: resolve(cwd, file) }).map(toProblem),
+    lintText,
     /** The text with every fix the rules offer. */
     fixText: (code, file) => linter.verifyAndFix(code, config, { filename: resolve(cwd, file) }).output,
   };

@@ -1,5 +1,6 @@
 import { parse } from "@babel/parser";
 import { analyze } from "@typescript-eslint/scope-manager";
+import { visitorKeys } from "@typescript-eslint/visitor-keys";
 
 /**
  * Reads TypeScript for the Vue rules without the typescript package, so a project may use any TypeScript version.
@@ -82,6 +83,8 @@ export function parseForESLint(code, { sourceType = "module" } = {}) {
     allowAwaitOutsideFunction: true,
     allowSuperOutsideMethod: true,
     allowUndeclaredExports: true,
+    // Reads on after what is only forbidden, not unreadable: a template may call a variable `package`.
+    errorRecovery: true,
   });
   const ast = file.program;
   const templates = [];
@@ -93,7 +96,8 @@ export function parseForESLint(code, { sourceType = "module" } = {}) {
   ast.comments = (file.comments ?? []).map((comment) =>
     withPlace(comment.type === "CommentLine" ? "Line" : "Block", comment.value, comment));
   ast.tokens = convertTokens(file.tokens, templates, code);
-  return { ast, scopeManager: analyze(ast, { sourceType, lib: [] }) };
+  // Without the keys ESLint would not walk into types, and rules fail on what it skipped.
+  return { ast, scopeManager: analyze(ast, { sourceType, lib: [] }), visitorKeys };
 }
 
 export const meta = { name: "@rolo145/vue-lint-rules/babel-parser", version: "1" };

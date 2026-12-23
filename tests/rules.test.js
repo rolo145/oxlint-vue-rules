@@ -76,6 +76,54 @@ describe("vueRules", () => {
     assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ a }}</p>", "let a = 1;")), ["2 prefer-const"]);
   });
 
+  [
+    ["reports a v-for without a key", "  <p v-for=\"i in a\">{{ i }}</p>", "vue/require-v-for-key"],
+    ["reports v-else without v-if", "  <p v-else>{{ a }}</p>", "vue/valid-v-else"],
+    ["reports an attribute written twice", "  <p\n    class=\"a\"\n    class=\"b\"\n  >{{ a }}</p>", "vue/no-duplicate-attributes"],
+    ["reports a v-for variable nobody uses", "  <p\n    v-for=\"(i, at) in a\"\n    :key=\"i\"\n  />", "vue/no-unused-vars"],
+    ["reports v-if and v-for on one element", "  <p\n    v-for=\"i in a\"\n    v-if=\"i\"\n    :key=\"i\"\n  />", "vue/no-use-v-if-with-v-for"],
+  ].forEach(([name, template, rule]) => it(name, () => {
+    assert.ok(shared.lintText(screen(template), "app/A.vue").some(({ ruleId }) => ruleId === rule));
+  }));
+
+  it("reads a variable that also appears in a type", () => {
+    const script = "import { ref } from \"vue\";\nconst mode = ref<\"a\" | \"b\">(\"a\");\nconst other = ref<typeof mode.value>(\"b\");\n" +
+      "type Mode = typeof mode;\nconst pick = (value: Mode): Mode[\"value\"] => value.value;";
+    assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ pick(other) }}</p>", script)), []);
+  });
+
+  it("reads a template variable named like a reserved word", () => {
+    const code = screen("  <p\n    v-for=\"package in a\"\n    :key=\"package\"\n    :title=\"package\"\n  />");
+    assert.deepEqual(found(shared, "app/A.vue", code), []);
+  });
+
+  it("reports code that cannot be read", () => {
+    assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ 1 + }}</p>\n  {{ a }}")), ["6 vue/no-parsing-error"]);
+    assert.deepEqual(found(shared, "app/A.vue", screen("  <p />", "const = 1;")), ["2 null"]);
+  });
+
+  it("names a rule that fails and does not stop", () => {
+    const create = () => ({
+      Program() {
+        throw new Error("boom");
+      },
+    });
+    const failing = { meta: { version: "1" }, rules: { fails: { create } } };
+    const linter = createVueLinter([{ files: ["**/*.vue"], plugins: { own: failing }, rules: { "own/fails": "error" } }], root);
+    const [problem] = linter.lintText(screen("  <p />"), "app/A.vue");
+    assert.equal(problem.ruleId, "own/fails");
+    assert.match(problem.message, /boom/);
+  });
+
+  it("reports a prop the component changes", () => {
+    const script = "const props = defineProps<{ open: boolean }>();";
+    assert.deepEqual(found(shared, "app/A.vue", screen("  <p @click=\"props.open = false\" />", script)), ["6 vue/no-mutating-props"]);
+  });
+
+  it("allows a one-word component name", () => {
+    assert.deepEqual(found(shared, "app/components/Card.vue", screen("  <p>{{ a }}</p>")), []);
+  });
+
   it("fixes what the rules can fix", () => {
     const code = screen("  <section class=\"p\" id=\"x\">\n      <p></p>\n    {{ a }}\n  </section>");
     assert.equal(shared.fixText(code, "app/A.vue"),

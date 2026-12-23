@@ -25,6 +25,14 @@ const FILE_LINES = ["eol-last", "no-mixed-spaces-and-tabs", "no-multiple-empty-l
 
 const NO_JSX = Object.fromEntries(Object.entries(layoutRules).filter(([name]) => !name.startsWith("@stylistic/jsx-")));
 
+/**
+ * eslint-plugin-vue's rules for mistakes: a wrong v-if, a missing :key, a changed prop. Left out are
+ * comment-directive, which only serves the plugin's own processor, and the one that forbids names like Card.
+ */
+const MISTAKES = Object.fromEntries(pluginVue.configs["flat/essential"]
+  .flatMap(({ rules = {} }) => Object.entries(rules))
+  .filter(([name]) => name !== "vue/comment-directive" && name !== "vue/multi-word-component-names"));
+
 const TEST_FILES = ["**/*.test.ts", "**/__tests__/**/*.ts"];
 
 const path = (specifier) => fileURLToPath(import.meta.resolve(specifier));
@@ -108,6 +116,7 @@ export function vueRules(own = []) {
       files: ["**/*.vue"],
       plugins: { vue: pluginVue, "@stylistic": stylistic, script: vueScriptPlugin },
       rules: {
+        ...MISTAKES,
         ...Object.fromEntries(FILE_LINES.map((name) => [name, layoutRules[name]])),
         "prefer-const": ERROR,
         "script/no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
