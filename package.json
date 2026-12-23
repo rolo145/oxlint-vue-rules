@@ -1,0 +1,36 @@
+{
+  "name": "@rolo145/vue-lint-rules",
+  "version": "0.1.0",
+  "description": "One lint setup for Vue and Nuxt projects, with optional rules for design studios",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./design": "./src/design.js"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test tests/*.test.js"
+  },
+  "peerDependencies": {
+    "@eslint/compat": ">=2",
+    "@stylistic/eslint-plugin": ">=5",
+    "eslint": ">=9",
+    "eslint-plugin-vue": ">=10",
+    "typescript-eslint": ">=8",
+    "vue-eslint-parser": ">=10"
+  },
+  "devDependencies": {
+    "@eslint/compat": "2.1.1",
+    "@stylistic/eslint-plugin": "5.10.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.13.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vue-eslint-parser": "10.5.1"
+  }
+}
