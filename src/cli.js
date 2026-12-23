@@ -11,10 +11,43 @@ import { pathToFileURL } from "node:url";
  * The project's oxlint.config.ts exports the oxlint config, and as `vue` the rules for .vue files.
  */
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: { fix: { type: "boolean", default: false }, "no-cache": { type: "boolean", default: false } },
-});
+const HELP = `Usage: vue-lint [options] [paths...]
+
+Checks scripts with oxlint and .vue files with the Vue rules. Without paths it checks the whole project.
+The rules are in oxlint.config.ts in the current folder.
+
+Options:
+  --fix          write the fixes
+  --no-cache     check .vue files again that had no problem last time
+  -h, --help     show this help
+  -v, --version  show the version`;
+
+function readArguments() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        fix: { type: "boolean", default: false },
+        "no-cache": { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+        version: { type: "boolean", short: "v", default: false },
+      },
+    });
+  } catch (error) {
+    console.error(`vue-lint: ${error.message}\n\n${HELP}`);
+    process.exit(2);
+  }
+}
+
+const { values, positionals } = readArguments();
+if (values.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+if (values.version) {
+  console.log(createRequire(import.meta.url)("../package.json").version);
+  process.exit(0);
+}
 
 const MAX_FIX_PASSES = 10;
 const cwd = process.cwd();

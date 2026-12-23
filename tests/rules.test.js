@@ -229,6 +229,17 @@ describe("vue-lint", () => {
     assert.ok(run("loop/b.ts").output.includes("prefer-const"));
   });
 
+  it("shows its help and version, and names an option it does not know", () => {
+    const help = run("--help");
+    assert.equal(help.status, 0);
+    assert.ok(help.output.includes("--no-cache"));
+    const { version } = JSON.parse(readFileSync(source("../package.json"), "utf8"));
+    assert.deepEqual(run("--version"), { status: 0, output: `${version}\n` });
+    const unknown = run("--nope");
+    assert.equal(unknown.status, 2);
+    assert.ok(unknown.output.startsWith("vue-lint: Unknown option '--nope'"));
+  });
+
   it("fixes scripts and templates", () => {
     write("fix/a.ts", "export const a = 'x'\n");
     write("fix/A.vue", screen("  <p></p>\n  {{ a }}", "const a = 'x'"));

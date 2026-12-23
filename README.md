@@ -1,6 +1,7 @@
 # vue-lint-rules
 
-One lint setup for my Vue and Nuxt projects. A rule changes here once, and each project takes it with a new version.
+One lint setup for Vue and Nuxt projects: [oxlint](https://oxc.rs) for scripts, and `eslint-plugin-vue`'s rules for the
+templates oxlint does not read yet. No ESLint, one command, one config file.
 
 `vue-lint` runs two checks at the same time and reports them together:
 
@@ -14,13 +15,11 @@ there and the engine goes away.
 
 ## Install
 
-The package is private and comes from git, not from npm:
-
 ```bash
-npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.4.2
+npm install --save-dev --save-exact @rolo145/vue-lint-rules
 ```
 
-It needs Node 22.18 or later.
+It needs Node 22.18 or later. Until version 1.0 a new minor version may add or change rules, so keep the version exact.
 
 ## Use
 
@@ -43,6 +42,24 @@ git ignores is not checked. Clean `.vue` files are remembered in `node_modules/.
 version of the package or a changed rule checks everything again. `--no-cache` does not use it, and
 neither does a project with rules of its own, because nothing tells that their code changed.
 
+To stop a deploy on lint errors, run it before the build: `npm run lint && npm run build`. Warnings do not stop it.
+
+### The rules
+
+Besides mistakes, the rules check one code style: 2 spaces, double quotes, semicolons, trailing commas, one attribute per
+line, self-closing tags and camelCase props in templates. Tests use `.toBeTruthy()` instead of `.toBe(true)`, which
+`tests: false` turns off. Change a rule for one project like this:
+
+```ts
+export const vue = vueRules([
+  { files: ["**/*.vue"], rules: { "vue/max-attributes-per-line": "off" } },
+]);
+
+export default lintConfig({
+  overrides: [{ files: ["**/*.{js,ts,vue}"], rules: { "@stylistic/quotes": ["error", "single"] } }],
+});
+```
+
 | `lintConfig` option | Meaning |
 |---|---|
 | `tests` | `false` leaves out the assertion style in tests |
@@ -50,7 +67,7 @@ neither does a project with rules of its own, because nothing tells that their c
 | `overrides` | what only this project needs, as oxlint overrides |
 
 `vueRules()` also holds `eslint-plugin-vue`'s essential rules, which find mistakes: a wrong `v-if`, a missing `:key`, a
-changed prop. They were not in the old copies.
+changed prop.
 
 `vueRules(own)` takes more rules for `.vue` files, in the form of an ESLint flat config.
 
@@ -59,7 +76,8 @@ templates. ` -- ` starts the reason.
 
 ### Design studios
 
-Screens in `designs/` are built only from the system's components and theme tokens:
+Optional, and made for one folder layout: a Nuxt UI project with screens in `designs/` and its design system in
+`system/`. Expect it to change. Screens are built only from the system's components and theme tokens:
 
 ```ts
 import { designRules } from "@rolo145/vue-lint-rules/design";
@@ -85,8 +103,8 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.4.3`).
-4. In each project install the new tag.
+3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.5.1`).
+4. `npm publish`
 
 ## The bundled rules
 
@@ -101,3 +119,7 @@ cd build && npm install && npm run build && cd .. && npm test
 
 Checked with `eslint-plugin-vue`'s own test cases: 10,509 of 10,587 that apply give the expected result. The others
 test code that cannot be read, wording of syntax errors, or need full type information from other files.
+
+## License
+
+[MIT](LICENSE). The bundled code in `src/vendor/` keeps its own licenses, see `src/vendor/LICENSES.md`.

@@ -1,9 +1,28 @@
 {
   "name": "@rolo145/vue-lint-rules",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
-  "private": true,
-  "license": "UNLICENSED",
+  "keywords": [
+    "oxlint",
+    "oxlint-config",
+    "vue",
+    "nuxt",
+    "lint",
+    "linter",
+    "template",
+    "eslint-plugin-vue"
+  ],
+  "author": "Roland Botka",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rolo145/vue-lint-rules.git"
+  },
+  "homepage": "https://github.com/rolo145/vue-lint-rules#readme",
+  "bugs": "https://github.com/rolo145/vue-lint-rules/issues",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     ".": {
