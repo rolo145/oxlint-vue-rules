@@ -1,96 +1,116 @@
 import { fileURLToPath } from "node:url";
-import { includeIgnoreFile } from "@eslint/compat";
 import stylistic from "@stylistic/eslint-plugin";
 import pluginVue from "eslint-plugin-vue";
-import tseslint from "typescript-eslint";
-import parserVue from "vue-eslint-parser";
+import { vueScriptPlugin } from "./unusedVars.js";
 
 const ERROR = "error";
 const WARN = "warn";
 const OFF = "off";
 
-const testStyle = {
-  files: ["**/*.test.ts", "**/__tests__/**/*.ts"],
-  rules: {
-    "no-restricted-syntax": [ERROR,
-      {
-        // match the boolean literal via `raw` so the string .toBe("true") is NOT flagged
-        selector: "CallExpression[callee.property.name='toBe'][arguments.0.raw='true']",
-        message: "Use .toBeTruthy() instead of .toBe(true).",
-      },
-      {
-        selector: "CallExpression[callee.property.name='toBe'][arguments.0.raw='false']",
-        message: "Use .toBeFalsy() instead of .toBe(false).",
-      },
-      {
-        selector: "CallExpression[callee.property.name='html'][arguments.length=0]",
-        message: "Assert via find(selector).exists(), not wrapper.html().",
-      },
-    ],
-  },
-};
+const { rules: layoutRules } = stylistic.configs.customize({
+  indent: 2,
+  quotes: "double",
+  semi: true,
+  quoteProps: "as-needed",
+  commaDangle: "always-multiline",
+  blockSpacing: true,
+  braceStyle: "1tbs",
+  arrowParens: true,
+  severity: ERROR,
+});
+
+/** Rules about the lines of a whole file. oxlint sees only the script of a .vue file, so there they run in vueRules. */
+const FILE_LINES = ["eol-last", "no-mixed-spaces-and-tabs", "no-multiple-empty-lines", "no-tabs", "no-trailing-spaces"]
+  .map((name) => `@stylistic/${name}`);
+
+const NO_JSX = Object.fromEntries(Object.entries(layoutRules).filter(([name]) => !name.startsWith("@stylistic/jsx-")));
+
+const TEST_FILES = ["**/*.test.ts", "**/__tests__/**/*.ts"];
+
+const path = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 
 /**
- * The lint setup shared by the projects, as an ESLint flat config.
+ * The oxlint config for scripts: .ts, .js and the script of .vue files.
  * @param {object} [options]
- * @param {URL | string} [options.gitignore] the project's .gitignore; what git ignores is not linted
  * @param {boolean} [options.tests] whether tests follow the assertion style; true by default
+ * @param {string[]} [options.ignore] more files to leave out; what git ignores is never linted
+ * @param {object[]} [options.overrides] what only this project needs, as oxlint overrides
  */
-export function lintRules({ gitignore, tests = true } = {}) {
+export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
   const isProduction = process.env.NODE_ENV === "production";
 
-  return [
-    ...(gitignore ? [includeIgnoreFile(gitignore instanceof URL ? fileURLToPath(gitignore) : gitignore)] : []),
+  return {
+    plugins: ["typescript"],
+    categories: { correctness: OFF },
+    ignorePatterns: ignore,
+    jsPlugins: [
+      { name: "@stylistic", specifier: path("@stylistic/eslint-plugin") },
+      { name: "shared", specifier: path("./plugin.js") },
+      { name: "tests", specifier: path("./testStyle.js") },
+    ],
+    rules: {
+      ...NO_JSX,
+      "shared/no-page-meta-runtime-values": ERROR,
+      "shared/prefer-import-meta": ERROR,
+    },
+    overrides: [
+      {
+        // Not .mjs: the projects' scripts were never checked by these.
+        files: ["**/*.{js,ts,vue}"],
+        rules: {
+          "@stylistic/indent": [ERROR, 2],
+          "@stylistic/operator-linebreak": [ERROR, "after"],
 
-    stylistic.configs.customize({
-      indent: 2,
-      quotes: "double",
-      semi: true,
-      quoteProps: "as-needed",
-      commaDangle: "always-multiline",
-      blockSpacing: true,
-      braceStyle: "1tbs",
-      arrowParens: true,
-      severity: ERROR,
-    }),
+          "no-console": isProduction ? WARN : OFF,
+          "no-debugger": isProduction ? ERROR : OFF,
+          "no-var": ERROR,
+          "prefer-const": ERROR,
+          eqeqeq: [ERROR, "always"],
+          "no-param-reassign": [ERROR, {
+            props: true,
+            ignorePropertyModificationsFor: ["acc", "state"],
+          }],
+          "no-eval": ERROR,
+          "shared/no-implied-eval": ERROR,
+          "shared/no-return-await": ERROR,
 
-    {
-      files: ["**/*.{js,ts,vue}"],
-      languageOptions: {
-        parser: parserVue,
-        parserOptions: {
-          parser: tseslint.parser,
-          sourceType: "module",
-          extraFileExtensions: [".vue"],
+          "typescript/no-explicit-any": WARN,
+          "no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
+          "no-shadow": ERROR,
         },
       },
-      plugins: {
-        "@typescript-eslint": tseslint.plugin,
-        vue: pluginVue,
+      {
+        files: ["**/*.vue"],
+        rules: {
+          ...Object.fromEntries(FILE_LINES.map((name) => [name, OFF])),
+          // The template may write to a variable, so oxlint skips the ones at the top; vueRules checks them.
+          "prefer-const": OFF,
+        },
       },
+      {
+        files: ["dev/**", "scripts/**", "*.config.{js,ts,mjs}"],
+        rules: { "typescript/no-explicit-any": OFF },
+      },
+      ...(tests ? [{ files: TEST_FILES, rules: { "tests/assertions": ERROR } }] : []),
+      ...overrides,
+    ],
+  };
+}
+
+/**
+ * The rules for what oxlint cannot see in a .vue file: its template and the file as a whole.
+ * They are eslint-plugin-vue's own rules with their names and options, so they can move to oxlint once it runs them.
+ * @param {object[]} [own] more rules for .vue files in ESLint's flat config form, such as designRules()
+ */
+export function vueRules(own = []) {
+  return [
+    {
+      files: ["**/*.vue"],
+      plugins: { vue: pluginVue, "@stylistic": stylistic, script: vueScriptPlugin },
       rules: {
-        // Core
-        "no-console": isProduction ? WARN : OFF,
-        "no-debugger": isProduction ? ERROR : OFF,
-        "no-var": ERROR,
+        ...Object.fromEntries(FILE_LINES.map((name) => [name, layoutRules[name]])),
         "prefer-const": ERROR,
-        eqeqeq: [ERROR, "always"],
-        "no-return-await": ERROR,
-        "no-param-reassign": [ERROR, {
-          props: true,
-          ignorePropertyModificationsFor: ["acc", "state"],
-        }],
-        "no-eval": ERROR,
-        "no-implied-eval": ERROR,
-
-        // TypeScript
-        "no-undef": OFF,
-        "@typescript-eslint/no-explicit-any": WARN,
-        "@typescript-eslint/no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
-        "@typescript-eslint/no-shadow": ERROR,
-
-        // Vue
-        "vue/multi-word-component-names": OFF,
+        "script/no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
         "vue/attribute-hyphenation": [ERROR, "never"],
         "vue/v-on-event-hyphenation": [ERROR, "always", { autofix: true }],
         "vue/no-multi-spaces": ERROR,
@@ -99,11 +119,7 @@ export function lintRules({ gitignore, tests = true } = {}) {
           svg: "always",
           math: "always",
         }],
-
-        // Layout
-        "@stylistic/indent": [ERROR, 2],
         "vue/html-indent": [ERROR, 2],
-        "@stylistic/operator-linebreak": [ERROR, "after"],
         "vue/max-attributes-per-line": [ERROR, {
           singleline: { max: 1 },
           multiline: { max: 1 },
@@ -114,15 +130,11 @@ export function lintRules({ gitignore, tests = true } = {}) {
         }],
       },
     },
-
+    // Nuxt puts pages and layouts into a transition, which needs one root element.
     {
-      files: ["dev/**", "scripts/**", "*.config.{js,ts,mjs}"],
-      rules: {
-        "@typescript-eslint/no-var-requires": OFF,
-        "@typescript-eslint/no-explicit-any": OFF,
-      },
+      files: ["app/{pages,layouts}/**/*.vue", "app/components/**/*.server.vue"],
+      rules: { "vue/no-multiple-template-root": [ERROR, { disallowComments: true }] },
     },
-
-    ...(tests ? [testStyle] : []),
+    ...own,
   ];
 }

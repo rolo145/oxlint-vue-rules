@@ -1,0 +1,99 @@
+import { parse } from "@babel/parser";
+import { analyze } from "@typescript-eslint/scope-manager";
+
+/**
+ * Reads TypeScript for the Vue rules without the typescript package, so a project may use any TypeScript version.
+ * Babel's syntax tree has the shape ESLint rules expect; only tokens and comments are named differently.
+ */
+
+const PLUGINS = ["typescript", "estree", "decorators", "explicitResourceManagement"];
+const SKIPPED_KEYS = new Set(["loc", "range", "parent", "tokens", "comments", "errors", "extra"]);
+
+function walk(node, visit) {
+  visit(node);
+  for (const key in node) {
+    if (SKIPPED_KEYS.has(key)) {
+      continue;
+    }
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item?.type === "string") {
+          walk(item, visit);
+        }
+      }
+    } else if (typeof value?.type === "string") {
+      walk(value, visit);
+    }
+  }
+}
+
+function tokenType(token) {
+  const { label, keyword } = token.type;
+  if (keyword) {
+    return { null: "Null", true: "Boolean", false: "Boolean" }[keyword] ?? "Keyword";
+  }
+  switch (label) {
+    case "name": return "Identifier";
+    case "string": return "String";
+    case "num":
+    case "bigint": return "Numeric";
+    case "regexp": return "RegularExpression";
+    case "#name": return "PrivateIdentifier";
+    default: return /^[\w$]+$/.test(token.value ?? "") && /^[a-z]/.test(label) ? "Identifier" : "Punctuator";
+  }
+}
+
+function withPlace(type, value, node) {
+  return { type, value, start: node.start, end: node.end, range: [node.start, node.end], loc: node.loc };
+}
+
+/** Babel splits `a${b}c` differently: the parts of a template come from the tree instead. */
+function convertTokens(tokens, templates, code) {
+  const inTemplate = (token) => templates.some(({ range }) => token.start >= range[0] && token.end <= range[1]);
+  const own = tokens
+    .filter((token) => typeof token.type !== "string" && token.type.label !== "eof" && token.end > token.start)
+    .filter((token) => !inTemplate(token))
+    .map((token) => withPlace(tokenType(token), code.slice(token.start, token.end), token));
+  return [...own, ...templates].sort((a, b) => a.range[0] - b.range[0]);
+}
+
+function templateToken(element, code) {
+  const start = element.start - (code[element.start - 1] === "`" || code[element.start - 1] === "}" ? 1 : 0);
+  const end = element.end + (code[element.end] === "`" ? 1 : code.startsWith("${", element.end) ? 2 : 0);
+  const { loc } = element;
+  return withPlace("Template", code.slice(start, end), {
+    start,
+    end,
+    loc: {
+      start: { line: loc.start.line, column: loc.start.column - (element.start - start) },
+      end: { line: loc.end.line, column: loc.end.column + (end - element.end) },
+    },
+  });
+}
+
+export function parseForESLint(code, { sourceType = "module" } = {}) {
+  const file = parse(code, {
+    sourceType,
+    plugins: PLUGINS,
+    ranges: true,
+    tokens: true,
+    allowReturnOutsideFunction: true,
+    allowAwaitOutsideFunction: true,
+    allowSuperOutsideMethod: true,
+    allowUndeclaredExports: true,
+  });
+  const ast = file.program;
+  const templates = [];
+  walk(ast, (node) => {
+    if (node.type === "TemplateElement") {
+      templates.push(templateToken(node, code));
+    }
+  });
+  ast.comments = (file.comments ?? []).map((comment) =>
+    withPlace(comment.type === "CommentLine" ? "Line" : "Block", comment.value, comment));
+  ast.tokens = convertTokens(file.tokens, templates, code);
+  return { ast, scopeManager: analyze(ast, { sourceType, lib: [] }) };
+}
+
+export const meta = { name: "@rolo145/vue-lint-rules/babel-parser", version: "1" };

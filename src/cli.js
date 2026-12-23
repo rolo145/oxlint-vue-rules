@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { pathToFileURL } from "node:url";
+
+/**
+ * vue-lint [--fix] [paths...]: oxlint for scripts and the Vue rules for templates, reported together.
+ * The project's oxlint.config.ts exports the oxlint config, and as `vue` the rules for .vue files.
+ */
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { fix: { type: "boolean", default: false }, "no-cache": { type: "boolean", default: false } },
+});
+
+const MAX_FIX_PASSES = 10;
+const cwd = process.cwd();
+const paths = positionals.length ? positionals : ["."];
+const configFile = ["oxlint.config.ts", "oxlint.config.js", "oxlint.config.mjs"].map((name) => join(cwd, name)).find((file) => existsSync(file));
+if (!configFile) {
+  console.error("vue-lint: no oxlint.config.ts in this folder.");
+  process.exit(2);
+}
+const missing = paths.filter((path) => !existsSync(resolve(cwd, path)));
+if (missing.length) {
+  console.error(`vue-lint: not found: ${missing.join(", ")}`);
+  process.exit(2);
+}
+
+function runOxlint(fix = false) {
+  const oxlint = join(dirname(createRequire(import.meta.url).resolve("oxlint/package.json")), "bin/oxlint");
+  const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
+  const child = spawn(process.execPath, [oxlint, "-c", configFile, "--no-error-on-unmatched-pattern", ...(fix ? ["--fix"] : []), ...paths], {
+    cwd, env: { ...color, ...process.env }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  const chunks = [];
+  child.stdout.on("data", (chunk) => chunks.push(chunk));
+  child.stderr.on("data", (chunk) => chunks.push(chunk));
+  return new Promise((done, fail) => {
+    child.on("error", fail);
+    child.on("close", (code) => done({ code: code ?? 2, output: Buffer.concat(chunks).toString() }));
+  });
+}
+
+async function runVue() {
+  const [{ vue, default: config }, { vueRules }, { findVueFiles, lintVueFiles }] = await Promise.all([
+    import(pathToFileURL(configFile).href), import("./index.js"), import("./vueLinter.js"),
+  ]);
+  return lintVueFiles(findVueFiles(paths, cwd, config.ignorePatterns), vue ?? vueRules(), {
+    cwd,
+    fix: values.fix,
+    cacheFile: values["no-cache"] ? undefined : join(cwd, "node_modules/.cache/vue-lint/clean.json"),
+  });
+}
+
+/** oxlint applies each fix once, and one fix often makes room for the next: repeats until nothing changes. */
+async function fixScripts() {
+  let last = await runOxlint(true);
+  for (let pass = 1; pass < MAX_FIX_PASSES && last.code === 1; pass++) {
+    const next = await runOxlint(true);
+    if (next.output === last.output) {
+      break;
+    }
+    last = next;
+  }
+}
+
+// Both write into the same .vue files when they fix, so the fixes come first, one after the other.
+if (values.fix) {
+  await fixScripts();
+}
+const [scripts, templates] = values.fix ?
+  await runVue().then(async (found) => [await runOxlint(), found]) :
+  await Promise.all([runOxlint(), runVue()]);
+
+const problems = templates.flatMap(({ file, problems: found }) => found.map((problem) => ({ file, ...problem })));
+for (const { file, line, column, ruleId, severity, message } of problems) {
+  console.log(`${relative(cwd, file)}:${line}:${column}: ${severity === 2 ? "error" : "warning"} ${message} (${ruleId ?? "syntax"})`);
+}
+if (scripts.code !== 0 || /warning/i.test(scripts.output)) {
+  process.stdout.write(scripts.output);
+}
+if (problems.length) {
+  console.log(`\n${problems.length} problem${problems.length === 1 ? "" : "s"} in .vue files.`);
+}
+process.exitCode = scripts.code > 1 ? scripts.code : scripts.code || problems.some(({ severity }) => severity === 2) ? 1 : 0;
