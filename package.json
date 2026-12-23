@@ -1,6 +1,6 @@
 {
   "name": "@rolo145/vue-lint-rules",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
   "private": true,
   "license": "UNLICENSED",
@@ -23,6 +23,7 @@
     "src"
   ],
   "scripts": {
+    "build": "node build/vendor.js",
     "lint": "node src/cli.js",
     "test": "node --test tests/*.test.js"
   },
@@ -33,13 +34,18 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "oxlint": "1.98.0"
+  },
+  "devDependencies": {
     "@babel/parser": "8.1.8",
     "@stylistic/eslint-plugin": "5.10.0",
     "@typescript-eslint/scope-manager": "8.76.0",
     "@typescript-eslint/visitor-keys": "8.76.0",
     "eslint": "10.17.0",
     "eslint-plugin-vue": "10.13.0",
-    "oxlint": "1.98.0",
+    "esquery": "1.6.0",
+    "picomatch": "4.0.4",
+    "rolldown": "1.5.0",
     "vue-eslint-parser": "10.5.1"
   }
 }

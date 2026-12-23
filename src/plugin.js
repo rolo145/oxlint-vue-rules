@@ -1,4 +1,4 @@
-import { builtinRules } from "eslint/use-at-your-own-risk";
+import { coreRules } from "./vendor/vue.js";
 
 /** Script rules oxlint does not have itself; it loads this file as a JS plugin named "shared". */
 
@@ -69,8 +69,8 @@ const noPageMetaRuntimeValues = {
 export default {
   meta: { name: "shared" },
   rules: {
-    "no-implied-eval": builtinRules.get("no-implied-eval"),
-    "no-return-await": builtinRules.get("no-return-await"),
+    "no-implied-eval": coreRules["no-implied-eval"],
+    "no-return-await": coreRules["no-return-await"],
     "no-page-meta-runtime-values": noPageMetaRuntimeValues,
     "prefer-import-meta": preferImportMeta,
   },

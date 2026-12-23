@@ -52,6 +52,7 @@ async function runVue() {
   return lintVueFiles(findVueFiles(paths, cwd, config.ignorePatterns), vue ?? vueRules(), {
     cwd,
     fix: values.fix,
+    configFile,
     cacheFile: values["no-cache"] ? undefined : join(cwd, "node_modules/.cache/vue-lint/clean.json"),
   });
 }

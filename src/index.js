@@ -1,7 +1,10 @@
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import stylistic from "@stylistic/eslint-plugin";
-import pluginVue from "eslint-plugin-vue";
 import { vueScriptPlugin } from "./unusedVars.js";
+import stylistic from "./vendor/stylistic.js";
+import { essentialRules, vueRules as allVueRules } from "./vendor/vue.js";
+
+const { version } = createRequire(import.meta.url)("../package.json");
 
 const ERROR = "error";
 const WARN = "warn";
@@ -29,9 +32,18 @@ const NO_JSX = Object.fromEntries(Object.entries(layoutRules).filter(([name]) =>
  * eslint-plugin-vue's rules for mistakes: a wrong v-if, a missing :key, a changed prop. Left out are
  * comment-directive, which only serves the plugin's own processor, and the one that forbids names like Card.
  */
-const MISTAKES = Object.fromEntries(pluginVue.configs["flat/essential"]
-  .flatMap(({ rules = {} }) => Object.entries(rules))
-  .filter(([name]) => name !== "vue/comment-directive" && name !== "vue/multi-word-component-names"));
+const MISTAKES = Object.fromEntries(essentialRules
+  .filter((name) => name !== "vue/comment-directive" && name !== "vue/multi-word-component-names")
+  .map((name) => [name, ERROR]));
+
+const PLUGINS = {
+  vue: { meta: { name: "vue", version }, rules: allVueRules },
+  "@stylistic": { meta: { name: "stylistic", version }, rules: stylistic.rules },
+  script: vueScriptPlugin,
+};
+
+/** Installed and generated files, also in a folder without a .gitignore: --fix must not write into them. */
+const NEVER = ["**/node_modules/**", "**/.nuxt/**", "**/.output/**", "**/dist/**"];
 
 const TEST_FILES = ["**/*.test.ts", "**/__tests__/**/*.ts"];
 
@@ -50,9 +62,9 @@ export function lintConfig({ tests = true, ignore = [], overrides = [] } = {}) {
   return {
     plugins: ["typescript"],
     categories: { correctness: OFF },
-    ignorePatterns: ignore,
+    ignorePatterns: [...NEVER, ...ignore],
     jsPlugins: [
-      { name: "@stylistic", specifier: path("@stylistic/eslint-plugin") },
+      { name: "@stylistic", specifier: path("./vendor/stylistic.js") },
       { name: "shared", specifier: path("./plugin.js") },
       { name: "tests", specifier: path("./testStyle.js") },
     ],
@@ -114,7 +126,7 @@ export function vueRules(own = []) {
   return [
     {
       files: ["**/*.vue"],
-      plugins: { vue: pluginVue, "@stylistic": stylistic, script: vueScriptPlugin },
+      plugins: PLUGINS,
       rules: {
         ...MISTAKES,
         ...Object.fromEntries(FILE_LINES.map((name) => [name, layoutRules[name]])),

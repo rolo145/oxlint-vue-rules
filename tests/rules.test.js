@@ -171,30 +171,30 @@ describe("designRules", () => {
 });
 
 describe("the cache", () => {
-  it("checks a clean file again when its content or the rules change", () => {
+  it("checks a clean file again when its content or the rules change", async () => {
     const file = join(root, "designs/cache/a.vue");
     const cacheFile = join(root, "cache.json");
-    const lint = (rules) => lintVueFiles([file], rules, { cwd: root, cacheFile }).flatMap(({ problems }) => problems.map(({ ruleId }) => ruleId));
+    const lint = async (rules) => (await lintVueFiles([file], rules, { cwd: root, cacheFile })).flatMap(({ problems }) => problems.map(({ ruleId }) => ruleId));
     write("designs/cache/a.vue", screen("  <button>{{ a }}</button>"));
-    assert.deepEqual(lint(vueRules()), []);
+    assert.deepEqual(await lint(vueRules()), []);
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(cacheFile, "utf8")).clean), ["designs/cache/a.vue"]);
-    assert.deepEqual(lint(vueRules(designRules({ components }))), ["vue/no-restricted-html-elements"]);
+    assert.deepEqual(await lint(vueRules(designRules({ components }))), ["vue/no-restricted-html-elements"]);
     write("designs/cache/a.vue", screen("  <p >{{ a }}</p>"));
-    assert.deepEqual(lint(vueRules()), []);
+    assert.deepEqual(await lint(vueRules()), []);
     write("designs/cache/a.vue", screen("  <p></p>\n  {{ a }}"));
-    assert.deepEqual(lint(vueRules()), ["vue/html-self-closing"]);
+    assert.deepEqual(await lint(vueRules()), ["vue/html-self-closing"]);
   });
 });
 
 describe("the cache and a project's own rules", () => {
-  it("does not remember results of a rule without a version", () => {
+  it("does not remember results of a rule without a version", async () => {
     const file = join(root, "designs/own/a.vue");
     const cacheFile = join(root, "own-cache.json");
     write("designs/own/a.vue", screen("  <p>{{ a }}</p>"));
     const own = (create) => vueRules([{ files: ["**/*.vue"], plugins: { own: { rules: { rule: { create } } } }, rules: { "own/rule": "error" } }]);
-    const lint = (create) => lintVueFiles([file], own(create), { cwd: root, cacheFile }).length;
-    assert.equal(lint(() => ({})), 0);
-    assert.equal(lint((context) => ({ Program: (node) => context.report({ node, message: "changed" }) })), 1);
+    const lint = async (create) => (await lintVueFiles([file], own(create), { cwd: root, cacheFile })).length;
+    assert.equal(await lint(() => ({})), 0);
+    assert.equal(await lint((context) => ({ Program: (node) => context.report({ node, message: "changed" }) })), 1);
   });
 });
 
@@ -220,6 +220,26 @@ describe("vue-lint", () => {
     assert.equal(run("--fix", "fix").status, 0);
     assert.equal(readFileSync(join(root, "fix/a.ts"), "utf8"), "export const a = \"x\";\n");
     assert.equal(readFileSync(join(root, "fix/A.vue"), "utf8"), screen("  <p />\n  {{ a }}", "const a = \"x\";"));
+  });
+
+  it("finds the same in many files, checked in parallel", () => {
+    Array.from({ length: 130 }, (_item, index) => write(`many/F${index}.vue`, screen(index % 10 ? "  <p>{{ a }}</p>" : "  <p></p>{{ a }}")));
+    const { status, output } = run("many");
+    assert.equal(status, 1);
+    assert.equal(output.match(/vue\/html-self-closing/g).length, 13);
+  });
+
+  it("reports a computed value that is not always returned", () => {
+    write("bad/Computed.vue", screen("  <p>{{ b }}</p>", "const b = computed(() => {\n  if (Math.random() > 1) {\n    return 1;\n  }\n});"));
+    assert.ok(run("bad/Computed.vue").output.includes("return-in-computed-property"));
+  });
+
+  it("leaves installed packages alone", () => {
+    write("whole/node_modules/x/a.ts", "var a = 'x'\n");
+    write("whole/node_modules/x/A.vue", "<template><p></p></template>");
+    write("whole/a.ts", "export const a = 1;\n");
+    assert.deepEqual(run("--fix", "whole"), { status: 0, output: "" });
+    assert.equal(readFileSync(join(root, "whole/node_modules/x/a.ts"), "utf8"), "var a = 'x'\n");
   });
 
   it("fails loudly for a path that does not exist", () => {

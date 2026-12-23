@@ -2,24 +2,22 @@
 
 One lint setup for my Vue and Nuxt projects. A rule changes here once, and each project takes it with a new version.
 
-`vue-lint` runs two checks and reports them together:
+`vue-lint` runs two checks at the same time and reports them together:
 
 - **oxlint** for scripts: `.ts`, `.js` and the script of `.vue` files.
 - **The Vue rules** for what oxlint cannot see: the template and the `.vue` file as a whole. They are
-  `eslint-plugin-vue`'s own rules with their names and options. ESLint's engine runs them inside this package, so a
-  project has no ESLint config. When oxlint runs rules on templates, they move there and `src/vueLinter.js` goes away.
+  `eslint-plugin-vue`'s own rules with their names and options, run by a small engine in `src/engine/`.
 
-TypeScript is read without the `typescript` package, so a project may use any version of it, 7 included.
-
-`v0.1.0` is the same setup on ESLint. The oxlint version (`v0.2.2`) is compared with it: thousands of random mistakes put into the
-files of two projects are found by both, on the same line.
+There is no ESLint, and a project installs only this package and oxlint. TypeScript is read without the `typescript`
+package, so a project may use any version of it, 7 included. When oxlint runs rules on templates, the Vue rules move
+there and the engine goes away.
 
 ## Install
 
 The package is private and comes from git, not from npm:
 
 ```bash
-npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.3.0
+npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.4.0
 ```
 
 It needs Node 22.18 or later.
@@ -56,7 +54,8 @@ changed prop. They were not in the old copies.
 
 `vueRules(own)` takes more rules for `.vue` files, in the form of an ESLint flat config.
 
-An `eslint-disable` comment works in both checks.
+A comment like `eslint-disable-next-line` or `oxlint-disable-next-line` works in scripts, and as an HTML comment in
+templates. ` -- ` starts the reason.
 
 ### Design studios
 
@@ -86,5 +85,14 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.3.1`).
+3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.4.1`).
 4. In each project install the new tag.
+
+## The bundled rules
+
+`src/vendor/` holds open-source code under its own licenses, listed in `src/vendor/LICENSES.md`: the rules of
+`eslint-plugin-vue` and `@stylistic/eslint-plugin`, a few of ESLint's own rules, and the parsers. It is generated; do
+not edit it. To take a newer version, change it in `devDependencies`, then `npm run build && npm test`.
+
+Checked with `eslint-plugin-vue`'s own test cases: 10,509 of 10,587 that apply give the expected result. The others
+test code that cannot be read, wording of syntax errors, or need full type information from other files.
