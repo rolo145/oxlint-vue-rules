@@ -17,7 +17,7 @@
     "test": "node --test tests/*.test.js"
   },
   "peerDependencies": {
-    "@eslint/compat": ">=2",
+    "@eslint/compat": ">=1.2.5",
     "@stylistic/eslint-plugin": ">=5",
     "eslint": ">=9",
     "eslint-plugin-vue": ">=10",
