@@ -72,6 +72,14 @@ describe("vueRules", () => {
     assert.deepEqual(found(shared, "app/A.vue", screen(template, script)), ["4 script/no-unused-vars", "9 script/no-unused-vars", "10 script/no-unused-vars"]);
   });
 
+  it("reports unused variables inside functions", () => {
+    const script = "function f(first: number, second: number, _kept: string) {\n  const inner = 1;\n  return first;\n}\n" +
+      "const again = () => again();\nconst call = (done: (result: string) => void) => done(\"x\");\nlet count = 0;\ncount = count + 1;";
+    const names = shared.lintText(screen("  <p>{{ f(1, 2, \"\") }}{{ call }}</p>", script), "app/A.vue")
+      .filter(({ ruleId }) => ruleId === "script/no-unused-vars").map(({ line, message }) => `${line} ${message.split("'")[1]}`);
+    assert.deepEqual(names, ["2 second", "3 inner", "6 again", "9 count"]);
+  });
+
   it("wants const unless the template writes to the variable", () => {
     assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ a }}</p>", "let a = 1;")), ["2 prefer-const"]);
   });
