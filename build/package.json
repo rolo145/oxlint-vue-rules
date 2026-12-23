@@ -1,0 +1,21 @@
+{
+  "name": "vue-lint-rules-build",
+  "private": true,
+  "description": "Sources and tools for src/vendor/. Needed only to take newer versions of the rules.",
+  "type": "module",
+  "scripts": {
+    "build": "node vendor.js"
+  },
+  "devDependencies": {
+    "@babel/parser": "8.1.8",
+    "@stylistic/eslint-plugin": "5.10.0",
+    "@typescript-eslint/scope-manager": "8.76.0",
+    "@typescript-eslint/visitor-keys": "8.76.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.13.0",
+    "esquery": "1.6.0",
+    "picomatch": "4.0.4",
+    "rolldown": "1.5.0",
+    "vue-eslint-parser": "10.5.1"
+  }
+}

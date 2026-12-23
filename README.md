@@ -92,7 +92,12 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 `src/vendor/` holds open-source code under its own licenses, listed in `src/vendor/LICENSES.md`: the rules of
 `eslint-plugin-vue` and `@stylistic/eslint-plugin`, a few of ESLint's own rules, and the parsers. It is generated; do
-not edit it. To take a newer version, change it in `devDependencies`, then `npm run build && npm test`.
+not edit it. The packages it is made from are in `build/package.json`, so neither a project nor work on this package
+installs them. To take a newer version, change it there, then:
+
+```bash
+cd build && npm install && npm run build && cd .. && npm test
+```
 
 Checked with `eslint-plugin-vue`'s own test cases: 10,509 of 10,587 that apply give the expected result. The others
 test code that cannot be read, wording of syntax errors, or need full type information from other files.
