@@ -138,6 +138,18 @@ describe("the cache", () => {
   });
 });
 
+describe("the cache and a project's own rules", () => {
+  it("does not remember results of a rule without a version", () => {
+    const file = join(root, "designs/own/a.vue");
+    const cacheFile = join(root, "own-cache.json");
+    write("designs/own/a.vue", screen("  <p>{{ a }}</p>"));
+    const own = (create) => vueRules([{ files: ["**/*.vue"], plugins: { own: { rules: { rule: { create } } } }, rules: { "own/rule": "error" } }]);
+    const lint = (create) => lintVueFiles([file], own(create), { cwd: root, cacheFile }).length;
+    assert.equal(lint(() => ({})), 0);
+    assert.equal(lint((context) => ({ Program: (node) => context.report({ node, message: "changed" }) })), 1);
+  });
+});
+
 describe("vue-lint", () => {
   it("passes a clean project", () => {
     write("app/Good.vue", screen("  <p>{{ a }}</p>"));

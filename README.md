@@ -19,7 +19,7 @@ files of two projects are found by both, on the same line.
 The package is private and comes from git, not from npm:
 
 ```bash
-npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.2.1
+npm install --save-dev --save-exact git+ssh://git@github.com/rolo145/vue-lint-rules.git#v0.2.2
 ```
 
 It needs Node 22.18 or later.
@@ -42,7 +42,8 @@ export default lintConfig();
 
 `vue-lint` checks the whole project, `vue-lint <paths>` only some files or folders, and `--fix` writes the fixes. What
 git ignores is not checked. Clean `.vue` files are remembered in `node_modules/.cache/vue-lint`, by content; a new
-version of the package or a changed rule checks everything again. `--no-cache` does not use it.
+version of the package or a changed rule checks everything again. `--no-cache` does not use it, and
+neither does a project with rules of its own, because nothing tells that their code changed.
 
 | `lintConfig` option | Meaning |
 |---|---|
@@ -82,5 +83,5 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.2.2`).
+3. Raise `version` in `package.json`, commit, and tag the commit with the same version (`v0.2.3`).
 4. In each project install the new tag.

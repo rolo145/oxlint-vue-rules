@@ -52,6 +52,11 @@ function rulesKey(rules) {
   return createHash("sha256").update(`${version}\n${process.version}\n${text}`).digest("hex");
 }
 
+/** A rule written in the project has no version, so nothing tells that its code changed: such rules are not cached. */
+function hasUnversionedPlugin(rules) {
+  return rules.some(({ plugins = {} }) => Object.values(plugins).some(({ meta }) => !meta?.version));
+}
+
 const hash = (text) => createHash("sha1").update(text).digest("base64");
 
 function readCache(file, key) {
@@ -88,7 +93,8 @@ export function findVueFiles(paths, cwd, ignore = []) {
  * Lints .vue files. Files without a problem are remembered by content, so a repeated run checks only what changed.
  * @returns {{ file: string, problems: object[] }[]} the files with problems
  */
-export function lintVueFiles(files, rules, { cwd = process.cwd(), fix = false, cacheFile } = {}) {
+export function lintVueFiles(files, rules, { cwd = process.cwd(), fix = false, cacheFile: wantedCache } = {}) {
+  const cacheFile = hasUnversionedPlugin(rules) ? undefined : wantedCache;
   const linter = createVueLinter(rules, cwd);
   const key = cacheFile && rulesKey(rules);
   const clean = cacheFile ? readCache(cacheFile, key) : {};
