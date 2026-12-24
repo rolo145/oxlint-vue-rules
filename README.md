@@ -1,54 +1,110 @@
 # oxlint-vue-rules
 
-One lint setup for Vue and Nuxt projects: [oxlint](https://oxc.rs) for scripts, and `eslint-plugin-vue`'s rules for the
-templates oxlint does not read yet. No ESLint, one command, one config file.
+Lint for Vue projects without ESLint. [oxlint](https://oxc.rs) is fast, but it does not read the `<template>` of a
+`.vue` file yet. This package runs oxlint on your scripts and `eslint-plugin-vue`'s rules on your templates, with one
+command and one config file.
 
-`vue-lint` runs two checks at the same time and reports them together:
+```vue
+<script setup lang="ts">
+const items = ["a", "b"];
+const old = 1;
+</script>
 
-- **oxlint** for scripts: `.ts`, `.js` and the script of `.vue` files.
-- **The Vue rules** for what oxlint cannot see: the template and the `.vue` file as a whole. They are
-  `eslint-plugin-vue`'s own rules with their names and options, run by a small engine in `src/engine/`.
+<template>
+  <ul>
+    <li v-for="item in items">{{ item }}</li>
+  </ul>
+</template>
+```
 
-There is no ESLint, and a project installs only this package and oxlint. TypeScript is read without the `typescript`
-package, so a project may use any version of it, 7 included. When oxlint runs rules on templates, the Vue rules move
-there and the engine goes away.
+```
+$ npx vue-lint
+src/List.vue:3:7: error 'old' is defined but never used. (script/no-unused-vars)
+src/List.vue:8:5: error Elements in iteration expect to have 'v-bind:key' directives. (vue/require-v-for-key)
 
-## Install
+2 problems in .vue files.
+```
+
+## Start
 
 ```bash
 npm install --save-dev --save-exact @rolo145/oxlint-vue-rules
 ```
 
-It needs Node 22.18 or later. Until version 1.0 a new minor version may add or change rules, so keep the version exact.
-
-## Use
-
-`oxlint.config.ts` in the project; oxlint's editor extension reads the same file:
+Create `oxlint.config.ts` in the project's folder:
 
 ```ts
 import { lintConfig, vueRules } from "@rolo145/oxlint-vue-rules";
 
+// templates
 export const vue = vueRules();
 
+// scripts
 export default lintConfig();
 ```
 
+Add the command to `package.json`:
+
 ```json
-"lint": "vue-lint"
+"scripts": {
+  "lint": "vue-lint"
+}
 ```
 
-`vue-lint` checks the whole project, `vue-lint <paths>` only some files or folders, and `--fix` writes the fixes. What
-git ignores is not checked. Clean `.vue` files are remembered in `node_modules/.cache/vue-lint`, by content; a new
-version of the package or a changed rule checks everything again. `--no-cache` does not use it, and
-neither does a project with rules of its own, because nothing tells that their code changed.
+| Command | What it does |
+|---|---|
+| `vue-lint` | checks the whole project, except what git ignores |
+| `vue-lint app/pages` | checks only some files or folders |
+| `vue-lint --fix` | writes the fixes |
+| `vue-lint --help` | shows all options |
 
-To stop a deploy on lint errors, run it before the build: `npm run lint && npm run build`. Warnings do not stop it.
+To stop a deploy on errors, run it before the build: `npm run lint && npm run build`. Warnings do not stop it.
 
-### The rules
+## Where it works
 
-For mistakes, the scripts are checked by oxlint's `correctness` rules, a few more such as `eqeqeq` and `no-shadow`, and
-unused variables. Besides that, the rules check one code style: 2 spaces, double quotes, semicolons, trailing commas, one attribute per
-line, self-closing tags and camelCase props in templates. To check only mistakes, turn the style off in both places:
+- **Vue 3**, with Nuxt or without it, in TypeScript or JavaScript. The rules are not made for Vue 2.
+- **Projects without Vue** work too: only the scripts are checked. There are no rules for React.
+- **Node 22.18** or later.
+- The config needs `"type": "module"` in `package.json`. Without it, name the file `oxlint.config.mjs`.
+
+## What it checks
+
+**Mistakes**
+
+| | Wrong | Right |
+|---|---|---|
+| Missing key | `<li v-for="a in b">` | `<li v-for="a in b" :key="a.id">` |
+| Changed prop | `props.name = "x"` | `emit("update:name", "x")` |
+| Unused variable | `const old = 1;` | remove it |
+| Loose comparison | `a == b` | `a === b` |
+| Never true | `x > 5 && x < 2` | |
+| Nuxt: old flags | `process.client` | `import.meta.client` |
+
+These are only examples. The full set is `eslint-plugin-vue`'s essential rules, oxlint's `correctness` rules and
+[a few more](src/index.js).
+
+**Code style**
+
+| | Wrong | Right |
+|---|---|---|
+| Quotes and semicolons | `const a = 'x'` | `const a = "x";` |
+| Arrow functions | `x => x + 1` | `(x) => x + 1` |
+| Empty tags | `<Card></Card>` | `<Card />` |
+| Props | `:max-width="300"` | `:maxWidth="300"` |
+| Events | `@closeModal="close"` | `@close-modal="close"` |
+
+Also 2 spaces, trailing commas, and one attribute per line:
+
+```vue
+<Card
+  title="Hello"
+  size="lg"
+/>
+```
+
+## Change the rules
+
+**Only mistakes, no code style:**
 
 ```ts
 export const vue = vueRules([], { style: false });
@@ -56,37 +112,51 @@ export const vue = vueRules([], { style: false });
 export default lintConfig({ style: false });
 ```
 
-Or change a single rule:
+**A single rule.** Rules for templates go to `vueRules`, rules for scripts to `lintConfig`:
 
 ```ts
 export const vue = vueRules([
-  { files: ["**/*.vue"], rules: { "vue/max-attributes-per-line": "off" } },
+  {
+    files: ["**/*.vue"],
+    rules: {
+      "vue/html-self-closing": "off",
+      "vue/max-attributes-per-line": ["error", { singleline: 3, multiline: 1 }],
+    },
+  },
 ]);
 
 export default lintConfig({
-  overrides: [{ files: ["**/*.{js,ts,vue}"], rules: { "@stylistic/quotes": ["error", "single"] } }],
+  overrides: [
+    {
+      files: ["**/*.{js,ts,vue}"],
+      rules: { "@stylistic/quotes": ["error", "single"] },
+    },
+  ],
 });
 ```
 
-| `lintConfig` option | Meaning |
-|---|---|
-| `style` | `false` leaves out the code style of scripts |
-| `tests` | `true` checks the assertion style in tests: `.toBeTruthy()` instead of `.toBe(true)`, no `wrapper.html()` |
-| `ignore` | more files to leave out, as globs |
-| `overrides` | what only this project needs, as oxlint overrides |
+All rules of [`eslint-plugin-vue`](https://eslint.vuejs.org/rules/) are in the package under their own names.
 
-`vueRules()` also holds `eslint-plugin-vue`'s essential rules, which find mistakes: a wrong `v-if`, a missing `:key`, a
-changed prop.
+**One line**, with a comment. In templates it is an HTML comment:
 
-`vueRules(own)` takes more rules for `.vue` files, in the form of an ESLint flat config.
+```ts
+// eslint-disable-next-line eqeqeq -- the API returns both "1" and 1
+```
 
-A comment like `eslint-disable-next-line` or `oxlint-disable-next-line` works in scripts, and as an HTML comment in
-templates. ` -- ` starts the reason.
+**Options of `lintConfig`:**
 
-### Design studios
+| Option | Default | Meaning |
+|---|---|---|
+| `style` | `true` | checks the code style of scripts |
+| `tests` | `false` | checks how tests assert: `.toBeTruthy()` instead of `.toBe(true)`, no `wrapper.html()` |
+| `ignore` | `[]` | more files to leave out, as globs |
+| `overrides` | `[]` | what only this project needs, as oxlint overrides |
 
-Optional, and made for one folder layout: a Nuxt UI project with screens in `designs/` and its design system in
-`system/`. Expect it to change. Screens are built only from the system's components and theme tokens:
+## Design studios
+
+Optional and experimental. For a Nuxt UI project that keeps screens in `designs/` and its design system in `system/`:
+screens may use only the system's components and theme colors, so no `<button>`, `bg-slate-100`, `shadow-md` or
+`<style>`.
 
 ```ts
 import { designRules } from "@rolo145/oxlint-vue-rules/design";
@@ -100,35 +170,21 @@ export const vue = vueRules(designRules({ components: new URL("system/components
 | `allowedInComponents` | classes only the system's components may use although a rule forbids them: `"shadow-own-[\\w-]+"` |
 | `svgTokens` | beginnings of the theme variables allowed as colors in SVG; `["--ui-"]` by default |
 
-### In tests
+## Good to know
 
-```ts
-import { createVueLinter } from "@rolo145/oxlint-vue-rules/vue";
+- **Versions:** until 1.0 a new minor version may add or change rules, so keep the version exact.
+- **Editor:** oxlint's extension reads the same config, but shows only problems in scripts.
+- **TypeScript:** any version, the package does not use it.
+- **Cache:** `.vue` files without a problem are remembered in `node_modules/.cache/vue-lint` and checked again when they
+  or the rules change. `--no-cache` checks everything.
+- **How it works:** a small engine in `src/engine/` runs the rules of `eslint-plugin-vue` in place of ESLint. When oxlint
+  reads templates itself, the engine goes away.
+- **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from `@rolo145/oxlint-vue-rules/vue` returns
+  the problems as `[{ line, column, ruleId, severity, message }]`.
 
-createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line, column, ruleId, severity, message }]
-```
-
-## Change a rule
-
-1. Change it in `src/` and add a test.
-2. `npm test && npm run lint`
-3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.7.1`).
-4. `npm publish`
-
-## The bundled rules
-
-`src/vendor/` holds open-source code under its own licenses, listed in `src/vendor/LICENSES.md`: the rules of
-`eslint-plugin-vue` and `@stylistic/eslint-plugin`, a few of ESLint's own rules, and the parsers. It is generated; do
-not edit it. The packages it is made from are in `build/package.json`, so neither a project nor work on this package
-installs them. To take a newer version, change it there, then:
-
-```bash
-cd build && npm install && npm run build && cd .. && npm test
-```
-
-Checked with `eslint-plugin-vue`'s own test cases: 10,509 of 10,587 that apply give the expected result. The others
-test code that cannot be read, wording of syntax errors, or need full type information from other files.
+To change the package itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). The bundled code in `src/vendor/` keeps its own licenses, see `src/vendor/LICENSES.md`.
+[MIT](LICENSE). The bundled code in `src/vendor/` keeps its own licenses, see
+[LICENSES.md](src/vendor/LICENSES.md).
