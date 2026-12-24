@@ -325,6 +325,29 @@ describe("vue-lint", () => {
     assert.ok(stderr.includes("A worker stopped without a result, with code 3."));
   });
 
+  it("reports code it cannot read in a .vue file once", () => {
+    write("unreadable/A.vue", screen("  <p>{{ a }}</p>", "const a = ;"));
+    const { status, output } = run("unreadable");
+    assert.equal(status, 1);
+    assert.equal(output, "unreadable/A.vue:2:11: error: Unexpected token\n");
+  });
+
+  it("names a mistake in the config in one line", () => {
+    const lintIn = (folder, config) => {
+      write(`${folder}/oxlint.config.mjs`, config);
+      write(`${folder}/A.vue`, screen("  <p>{{ a }}</p>"));
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
+      return { status, output: stdout + stderr };
+    };
+    const imports = `import { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\n`;
+    assert.deepEqual(lintIn("misspelled", `${imports}export const vue = vueRules([{ files: ["**/*.vue"], rules: { "vue/nope": "error" } }]);\nexport default lintConfig();\n`), {
+      status: 2, output: "vue-lint: Unknown rule: vue/nope in oxlint.config.mjs\n",
+    });
+    const broken = lintIn("broken-config", "export default {");
+    assert.equal(broken.status, 2);
+    assert.match(broken.output, /^vue-lint: oxlint\.config\.mjs cannot be read: .+\n$/);
+  });
+
   it("fails loudly for a path that does not exist", () => {
     assert.equal(run("nowhere").status, 2);
   });

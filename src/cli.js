@@ -78,15 +78,28 @@ function runOxlint(fix = false) {
   });
 }
 
+/** A mistake in the project's config is the user's to fix: named in one line, without a stack. */
+function stop(message) {
+  console.error(`vue-lint: ${message}`);
+  process.exit(2);
+}
+
 async function runVue() {
   const [{ vue, default: config }, { vueRules }, { findVueFiles, lintVueFiles }] = await Promise.all([
-    import(pathToFileURL(configFile).href), import("./index.js"), import("./vueLinter.js"),
+    import(pathToFileURL(configFile).href).catch((error) => stop(`${relative(cwd, configFile)} cannot be read: ${error.message}`)),
+    import("./index.js"),
+    import("./vueLinter.js"),
   ]);
   return lintVueFiles(findVueFiles(paths, cwd, config.ignorePatterns), vue ?? vueRules(), {
     cwd,
     fix: values.fix,
     configFile,
     cacheFile: values["no-cache"] ? undefined : join(cwd, "node_modules/.cache/vue-lint/clean.json"),
+  }).catch((error) => {
+    if (!/^Unknown rule: /.test(error.message)) {
+      throw error;
+    }
+    return stop(`${error.message} in ${relative(cwd, configFile)}`);
   });
 }
 
@@ -110,7 +123,10 @@ const [scripts, templates] = values.fix ?
   await runVue().then(async (found) => [await runOxlint(), found]) :
   await Promise.all([runOxlint(), runVue()]);
 
-const problems = templates.flatMap(({ file, problems: found }) => found.map((problem) => ({ file, ...problem })));
+// oxlint reads the script of a .vue file too, so code it cannot read is reported by it and not a second time here.
+const unreadable = new Set(scripts.output.split("\n").map((line) => /^(.+):\d+:\d+: error: /.exec(line)?.[1]).filter(Boolean));
+const problems = templates.flatMap(({ file, problems: found }) => found.map((problem) => ({ file, ...problem })))
+  .filter(({ file, message }) => !message.startsWith("Parsing error: ") || !unreadable.has(relative(cwd, file)));
 for (const { file, line, column, ruleId, severity, message } of problems) {
   console.log(`${relative(cwd, file)}:${line}:${column}: ${severity === 2 ? "error" : "warning"} ${message} (${ruleId ?? "syntax"})`);
 }

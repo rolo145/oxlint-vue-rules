@@ -64,7 +64,7 @@ To stop a deploy on errors, run it before the build: `npm run lint && npm run bu
 
 - **Vue 3**, with Nuxt or without it, in TypeScript or JavaScript. The rules are not made for Vue 2.
 - **Projects without Vue** work too: only the scripts are checked. There are no rules for React.
-- **Node 22.18** or later.
+- **Node 24.8** or later.
 - The config is an ES module. Without `"type": "module"` in `package.json` Node prints a warning on every run; name
   the file `oxlint.config.mjs` to avoid it.
 
