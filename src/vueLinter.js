@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { globSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { globSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, matchesGlob, relative, resolve } from "node:path";
@@ -37,8 +37,14 @@ export function createVueLinter(rules, cwd = process.cwd()) {
   return {
     /** Problems in one file's text, such as text not saved yet. */
     lintText,
-    /** The text with every fix the rules offer. */
-    fixText: (code, file) => runner.fix(code, file),
+    /** The text with every fix the rules offer, or as it was when a rule fails on it: lintText names that rule. */
+    fixText: (code, file) => {
+      try {
+        return runner.fix(code, file);
+      } catch {
+        return code;
+      }
+    },
   };
 }
 
@@ -65,6 +71,26 @@ function readCache(file, key) {
   }
 }
 
+/** The files in a folder whose names end like this, without what git ignores. */
+function listFiles(folder, ending) {
+  try {
+    return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", `*${ending}`], {
+      cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28,
+    }).split("\0").filter(Boolean).map((file) => resolve(folder, file));
+  } catch {
+    return globSync(`**/*${ending}`, { cwd: folder, exclude: UNTRACKED }).map((file) => resolve(folder, file));
+  }
+}
+
+const isLink = (file) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+
+/** Symbolic links under the paths. They may lead out of the project, so --fix does not write through them. */
+export function findLinks(paths, cwd) {
+  const found = paths.map((path) => resolve(cwd, path))
+    .flatMap((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ? listFiles(path, "") : [path]);
+  return [...new Set(found)].filter(isLink);
+}
+
 /** The .vue files under the paths, without what git ignores. */
 export function findVueFiles(paths, cwd, ignore = []) {
   const found = paths.flatMap((path) => {
@@ -72,13 +98,7 @@ export function findVueFiles(paths, cwd, ignore = []) {
     if (statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
       return absolute.endsWith(".vue") ? [absolute] : [];
     }
-    try {
-      return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.vue"], {
-        cwd: absolute, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28,
-      }).split("\0").filter(Boolean).map((file) => resolve(absolute, file));
-    } catch {
-      return globSync("**/*.vue", { cwd: absolute, exclude: UNTRACKED }).map((file) => resolve(absolute, file));
-    }
+    return listFiles(absolute, ".vue");
   });
   return [...new Set(found)]
     .filter((file) => !ignore.some((glob) => matchesGlob(relative(cwd, file).replaceAll("\\", "/"), glob)))
@@ -91,7 +111,7 @@ export function checkFiles(files, rules, { cwd, fix }) {
   const linter = createVueLinter(rules, cwd);
   return files.map((file) => {
     let code = readFileSync(file, "utf8");
-    if (fix) {
+    if (fix && !isLink(file)) {
       const fixed = linter.fixText(code, file);
       if (fixed !== code) {
         writeFileSync(file, fixed);

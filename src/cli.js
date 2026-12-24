@@ -63,10 +63,28 @@ if (missing.length) {
   process.exit(2);
 }
 
-function runOxlint(fix = false) {
+/** Paths as the output shows them, the same on every system. */
+const nameOf = (file) => relative(cwd, file).replaceAll("\\", "/");
+
+/** A path as an ignore pattern that matches only this path. */
+const asPattern = (file) => `/${nameOf(file).replace(/[\\*?[\]{}!# ]/g, "\\$&")}`;
+
+/** Names in the checked code may hold codes that control the terminal: shows them as text. oxlint's colors stay. */
+function printable(text) {
+  return text.replace(/\p{Cc}(?:\[[\d;]*m)?/gu, (found) => {
+    if (found === "\n" || found === "\t" || (found.length > 1 && found[0] === "\u001B")) {
+      return found;
+    }
+    return `\\x${found.charCodeAt(0).toString(16).padStart(2, "0")}${found.slice(1)}`;
+  });
+}
+
+function runOxlint(fix = false, links = []) {
   const oxlint = join(dirname(createRequire(import.meta.url).resolve("oxlint/package.json")), "bin/oxlint");
   const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
-  const child = spawn(process.execPath, [oxlint, "-c", configFile, "--no-error-on-unmatched-pattern", ...(fix ? ["--fix"] : []), ...paths], {
+  const options = ["-c", configFile, "--no-error-on-unmatched-pattern", ...(fix ? ["--fix"] : []), ...links.map((link) => `--ignore-pattern=${asPattern(link)}`)];
+  // After "--" a file named like an option is still a file.
+  const child = spawn(process.execPath, [oxlint, ...options, "--", ...paths], {
     cwd, env: { ...color, ...process.env }, stdio: ["ignore", "pipe", "pipe"],
   });
   const chunks = [];
@@ -74,7 +92,7 @@ function runOxlint(fix = false) {
   child.stderr.on("data", (chunk) => chunks.push(chunk));
   return new Promise((done, fail) => {
     child.on("error", fail);
-    child.on("close", (code) => done({ code: code ?? 2, output: Buffer.concat(chunks).toString() }));
+    child.on("close", (code) => done({ code: code ?? 2, output: printable(Buffer.concat(chunks).toString().replaceAll("\r\n", "\n")) }));
   });
 }
 
@@ -90,6 +108,9 @@ async function runVue() {
     import("./index.js"),
     import("./vueLinter.js"),
   ]);
+  if (!config) {
+    stop(`${relative(cwd, configFile)} has no default export. It should end with: export default lintConfig();`);
+  }
   return lintVueFiles(findVueFiles(paths, cwd, config.ignorePatterns), vue ?? vueRules(), {
     cwd,
     fix: values.fix,
@@ -105,9 +126,11 @@ async function runVue() {
 
 /** oxlint applies each fix once, and one fix often makes room for the next: repeats until nothing changes. */
 async function fixScripts() {
-  let last = await runOxlint(true);
+  const { findLinks } = await import("./vueLinter.js");
+  const links = findLinks(paths, cwd);
+  let last = await runOxlint(true, links);
   for (let pass = 1; pass < MAX_FIX_PASSES && last.code === 1; pass++) {
-    const next = await runOxlint(true);
+    const next = await runOxlint(true, links);
     if (next.output === last.output) {
       break;
     }
@@ -124,11 +147,19 @@ const [scripts, templates] = values.fix ?
   await Promise.all([runOxlint(), runVue()]);
 
 // oxlint reads the script of a .vue file too, so code it cannot read is reported by it and not a second time here.
-const unreadable = new Set(scripts.output.split("\n").map((line) => /^(.+):\d+:\d+: error: /.exec(line)?.[1]).filter(Boolean));
+const unreadable = new Set(scripts.output.split("\n").map((line) => /^(.+):\d+:\d+: error: /.exec(line)?.[1]).filter(Boolean).map((file) => file.replaceAll("\\", "/")));
 const problems = templates.flatMap(({ file, problems: found }) => found.map((problem) => ({ file, ...problem })))
-  .filter(({ file, message }) => !message.startsWith("Parsing error: ") || !unreadable.has(relative(cwd, file)));
+  .filter(({ file, message }) => !message.startsWith("Parsing error: ") || !unreadable.has(nameOf(file)));
+process.exitCode = scripts.code > 1 ? scripts.code : scripts.code || problems.some(({ severity }) => severity === 2) ? 1 : 0;
+
+// `vue-lint | head` stops reading early; that is not a failure.
+process.stdout.on("error", (error) => {
+  if (error.code !== "EPIPE") {
+    throw error;
+  }
+});
 for (const { file, line, column, ruleId, severity, message } of problems) {
-  console.log(`${relative(cwd, file)}:${line}:${column}: ${severity === 2 ? "error" : "warning"} ${message} (${ruleId ?? "syntax"})`);
+  console.log(printable(`${nameOf(file)}:${line}:${column}: ${severity === 2 ? "error" : "warning"} ${message} (${ruleId ?? "syntax"})`.replace(/\r?\n/g, " ")));
 }
 if (scripts.code !== 0 || /warning/i.test(scripts.output)) {
   process.stdout.write(scripts.output);
@@ -136,4 +167,3 @@ if (scripts.code !== 0 || /warning/i.test(scripts.output)) {
 if (problems.length) {
   console.log(`\n${problems.length} problem${problems.length === 1 ? "" : "s"} in .vue files.`);
 }
-process.exitCode = scripts.code > 1 ? scripts.code : scripts.code || problems.some(({ severity }) => severity === 2) ? 1 : 0;

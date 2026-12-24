@@ -14,8 +14,10 @@
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.7.1`).
+3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.8.0`).
 4. `npm publish`
+
+GitHub runs the tests on every push, on Linux, macOS and Windows, and checks that `src/vendor/` is what `build/` makes.
 
 ## Update the bundled rules
 
@@ -26,7 +28,3 @@ package installs them. To take a newer version, change it there, then:
 ```bash
 cd build && npm install && npm run build && cd .. && npm test
 ```
-
-Version 0.4.0 was checked with `eslint-plugin-vue`'s own test cases: 10,509 of 10,587 that apply gave the expected
-result. The others test code that cannot be read, wording of syntax errors, or need full type information from other
-files.

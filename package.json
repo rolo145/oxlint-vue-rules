@@ -1,7 +1,7 @@
 {
   "name": "@rolo145/oxlint-vue-rules",
-  "version": "0.7.0",
-  "description": "One lint setup for Vue and Nuxt projects on oxlint, with optional rules for design studios",
+  "version": "0.7.1",
+  "description": "Lint for Vue projects without ESLint: oxlint for scripts, eslint-plugin-vue's rules for templates. Works with Nuxt and plain TypeScript too.",
   "keywords": [
     "oxlint",
     "oxlint-config",

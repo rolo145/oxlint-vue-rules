@@ -12,6 +12,8 @@ import { SourceCode } from "./sourceCode.js";
 const MAX_FIX_PASSES = 10;
 const SEVERITIES = { off: 0, warn: 1, error: 2 };
 
+const BOM = "\uFEFF";
+
 const severityOf = (setting) => SEVERITIES[setting] ?? setting;
 
 function matcher(patterns) {
@@ -88,7 +90,7 @@ export class RuleRunner {
     const filename = resolve(this.#cwd, name);
     const { rules, settings, inlineConfig } = this.#settingsFor(filename);
     const parserOptions = { parser: babelParser, sourceType: "module", ecmaVersion: "latest", filePath: filename };
-    const text = code.startsWith("\uFEFF") ? code.slice(1) : code;
+    const text = code.startsWith(BOM) ? code.slice(1) : code;
     let sourceCode;
     try {
       const { ast, services, scopeManager, visitorKeys } = vueParser.parseForESLint(text, parserOptions);
@@ -166,7 +168,9 @@ export class RuleRunner {
 
   /** The text with every fix, in passes until nothing changes. */
   fix(code, name) {
-    let output = code;
+    // Places are counted without the byte order mark, so it is put back only at the end.
+    const mark = code.startsWith(BOM) ? BOM : "";
+    let output = code.slice(mark.length);
     for (let pass = 0; pass < MAX_FIX_PASSES; pass += 1) {
       const fixes = this.lint(output, name).map(({ fix }) => fix).filter(Boolean);
       const next = applyFixes(output, fixes);
@@ -175,6 +179,6 @@ export class RuleRunner {
       }
       output = next;
     }
-    return output;
+    return mark + output;
   }
 }

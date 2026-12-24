@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { designRules } from "../src/design.js";
 import { vueRules } from "../src/index.js";
 import { createVueLinter, lintVueFiles } from "../src/vueLinter.js";
@@ -17,9 +17,10 @@ function write(file, text) {
   writeFileSync(join(root, file), text);
 }
 
-const source = (file) => fileURLToPath(new URL(`../src/${file}`, import.meta.url));
+const sourceUrl = (file) => new URL(`../src/${file}`, import.meta.url).href;
+const source = (file) => fileURLToPath(sourceUrl(file));
 write("system/components/Card.vue", "<template>\n  <div />\n</template>\n");
-write("oxlint.config.ts", `import { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};
+write("oxlint.config.ts", `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};
 
 export const vue = vueRules();
 
@@ -34,10 +35,12 @@ const found = (linter, file, code) => linter.lintText(code, file).map(({ line, r
 const screen = (template, script = "const a = 1;") =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n${template}\n</template>\n`;
 
-function run(...args) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js"), ...args], { cwd: root, encoding: "utf8" });
+function runIn(folder, ...args) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js"), ...args], { cwd: join(root, folder), encoding: "utf8" });
   return { status, output: stdout + stderr };
 }
+
+const run = (...args) => runIn(".", ...args);
 
 describe("vueRules", () => {
   it("accepts a component in the shared style", () => {
@@ -260,7 +263,7 @@ describe("vue-lint", () => {
   });
 
   it("leaves the code style and the assertion style alone when a project does not want them", () => {
-    const config = (options, vue) => `import { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\nexport const vue = vueRules(${vue});\nexport default lintConfig(${options});\n`;
+    const config = (options, vue) => `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\nexport const vue = vueRules(${vue});\nexport default lintConfig(${options});\n`;
     const lintIn = (folder) => {
       const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
       return { status, output: stdout + stderr };
@@ -304,7 +307,7 @@ describe("vue-lint", () => {
   });
 
   it("checks a project without Vue, with its config in oxlint.config.mjs", () => {
-    write("scripts-only/oxlint.config.mjs", `import { lintConfig } from ${JSON.stringify(source("index.js"))};\n\nexport default lintConfig();\n`);
+    write("scripts-only/oxlint.config.mjs", `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig();\n`);
     write("scripts-only/a.js", "export const a = 1;\n");
     const lint = () => {
       const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, "scripts-only"), encoding: "utf8" });
@@ -318,7 +321,7 @@ describe("vue-lint", () => {
   });
 
   it("stops when a worker ends without a result", () => {
-    write("stopped/oxlint.config.mjs", `import { isMainThread } from "node:worker_threads";\nimport { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\n\nif (!isMainThread) {\n  process.exit(3);\n}\nexport const vue = vueRules();\nexport default lintConfig();\n`);
+    write("stopped/oxlint.config.mjs", `import { isMainThread } from "node:worker_threads";\nimport { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\n\nif (!isMainThread) {\n  process.exit(3);\n}\nexport const vue = vueRules();\nexport default lintConfig();\n`);
     Array.from({ length: 90 }, (_item, index) => write(`stopped/F${index}.vue`, screen("  <p>{{ a }}</p>")));
     const { status, stderr } = spawnSync(process.execPath, [source("cli.js"), "--no-cache"], { cwd: join(root, "stopped"), encoding: "utf8", timeout: 20_000 });
     assert.equal(status, 1);
@@ -339,13 +342,88 @@ describe("vue-lint", () => {
       const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
       return { status, output: stdout + stderr };
     };
-    const imports = `import { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\n`;
+    const imports = `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\n`;
     assert.deepEqual(lintIn("misspelled", `${imports}export const vue = vueRules([{ files: ["**/*.vue"], rules: { "vue/nope": "error" } }]);\nexport default lintConfig();\n`), {
       status: 2, output: "vue-lint: Unknown rule: vue/nope in oxlint.config.mjs\n",
     });
     const broken = lintIn("broken-config", "export default {");
     assert.equal(broken.status, 2);
     assert.match(broken.output, /^vue-lint: oxlint\.config\.mjs cannot be read: .+\n$/);
+  });
+
+  it("names a config without a default export", () => {
+    write("no-default/oxlint.config.mjs", "export const vue = [];\n");
+    write("no-default/A.vue", screen("  <p>{{ a }}</p>"));
+    const { status, output } = runIn("no-default");
+    assert.equal(status, 2);
+    assert.match(output, /^vue-lint: oxlint\.config\.mjs has no default export\. .+\n$/);
+  });
+
+  it("keeps the byte order mark when it fixes", () => {
+    write("bom/A.vue", `\uFEFF${screen("  <p></p>\n  {{ a }}", "const a = 'x';")}`);
+    assert.equal(run("--fix", "bom").status, 0);
+    assert.equal(readFileSync(join(root, "bom/A.vue"), "utf8"), `\uFEFF${screen("  <p />\n  {{ a }}", "const a = \"x\";")}`);
+  });
+
+  it("takes a file named like an option for a file", () => {
+    write("option/oxlint.config.mjs", `export { default } from ${JSON.stringify(new URL("oxlint.config.ts", `${pathToFileURL(root)}/`).href)};\n`);
+    write("option/--fix", "");
+    write("option/a.ts", "export const a = 'x';\n");
+    runIn("option", "--", "--fix");
+    assert.equal(readFileSync(join(root, "option/a.ts"), "utf8"), "export const a = 'x';\n");
+  });
+
+  // Windows lets only an administrator make symbolic links.
+  [false, true].forEach((git) => it(`does not fix through symbolic links${git ? ", in a git repository" : ""}`, { skip: process.platform === "win32" }, () => {
+    const folder = git ? "links-git" : "links";
+    const script = "export const a = 'x';\n";
+    const component = screen("  <p></p>\n  {{ a }}", "const a = 'x';");
+    write(`${folder}-target/a.ts`, script);
+    write(`${folder}-target/A.vue`, component);
+    write(`${folder}-target/deep/b.ts`, script);
+    write(`${folder}/oxlint.config.mjs`, `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig();\n`);
+    write(`${folder}/[id]/own.ts`, script);
+    [["a.ts", "[id]/a.ts"], ["A.vue", "A.vue"], ["deep", "deep"]].forEach(([to, from]) => symlinkSync(join(root, `${folder}-target`, to), join(root, folder, from)));
+    if (git) {
+      assert.equal(spawnSync("git", ["init", "-q"], { cwd: join(root, folder) }).status, 0);
+    }
+    for (const paths of [[], ["A.vue", "[id]/a.ts"]]) {
+      const { status, output } = runIn(folder, "--fix", ...paths);
+      assert.equal(status, 1);
+      assert.ok(output.includes("A.vue:6:6: error"), output);
+      assert.equal(readFileSync(join(root, `${folder}-target/a.ts`), "utf8"), script);
+      assert.equal(readFileSync(join(root, `${folder}-target/A.vue`), "utf8"), component);
+      assert.equal(readFileSync(join(root, `${folder}-target/deep/b.ts`), "utf8"), script);
+    }
+    assert.equal(readFileSync(join(root, folder, "[id]/own.ts"), "utf8"), "export const a = \"x\";\n");
+  }));
+
+  it("shows codes that control the terminal as text", () => {
+    write("codes/A.vue", "<template>\n  <p \u001B]0;x\u0007a=\"1\" />\n</template>\n");
+    write("codes/a.ts", "export const a = { \"\u001B]0;x\u0007\": 1, \"\u001B]0;x\u0007\": 2 };\n");
+    const { output } = run("codes");
+    assert.ok(output.includes("\\x1b]0;x\\x07"));
+    assert.ok(output.includes("no-dupe-keys"));
+    assert.doesNotMatch(output, /[^\P{Cc}\n]/u);
+  });
+
+  it("names a rule that fails while it fixes", () => {
+    write("fails/oxlint.config.mjs", `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};
+
+const create = () => {
+  throw new Error("boom");
+};
+export const vue = vueRules([{ files: ["**/*.vue"], plugins: { own: { rules: { fails: { create } } } }, rules: { "own/fails": "error" } }]);
+export default lintConfig();
+`);
+    write("fails/A.vue", screen("  <p>{{ a }}</p>"));
+    assert.deepEqual(runIn("fails", "--fix"), { status: 1, output: "A.vue:1:1: error The rule itself failed: boom (own/fails)\n\n1 problem in .vue files.\n" });
+  });
+
+  it("ends quietly when nobody reads its output any more", { skip: process.platform === "win32" }, () => {
+    write("pipe/a.ts", "var a = 'x';\n");
+    const { stderr } = spawnSync("sh", ["-c", "\"$0\" \"$1\" pipe | true", process.execPath, source("cli.js")], { cwd: root, encoding: "utf8" });
+    assert.equal(stderr, "");
   });
 
   it("fails loudly for a path that does not exist", () => {

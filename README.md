@@ -2,7 +2,7 @@
 
 Lint for Vue projects without ESLint. [oxlint](https://oxc.rs) is fast, but it does not read the `<template>` of a
 `.vue` file yet. This package runs oxlint on your scripts and `eslint-plugin-vue`'s rules on your templates, with one
-command and one config file.
+command and one config file. It works with Nuxt too, and in a project without Vue it checks the scripts alone.
 
 ```vue
 <script setup lang="ts">
@@ -180,6 +180,8 @@ export const vue = vueRules(designRules({ components: new URL("system/components
 - **TypeScript:** any version, the package does not use it.
 - **Cache:** `.vue` files without a problem are remembered in `node_modules/.cache/vue-lint` and checked again when they
   or the rules change. `--no-cache` checks everything.
+- **Links:** `--fix` does not write through symbolic links, which may lead out of the project. Name the real file.
+- **The config is code:** `vue-lint` runs `oxlint.config.ts`, so do not use it on a project you do not trust.
 - **How it works:** a small engine in `src/engine/` runs the rules of `eslint-plugin-vue` in place of ESLint. When oxlint
   reads templates itself, the engine goes away.
 - **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from `@rolo145/oxlint-vue-rules/vue` returns
