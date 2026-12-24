@@ -46,7 +46,8 @@ To stop a deploy on lint errors, run it before the build: `npm run lint && npm r
 
 ### The rules
 
-Besides mistakes, the rules check one code style: 2 spaces, double quotes, semicolons, trailing commas, one attribute per
+For mistakes, the scripts are checked by oxlint's `correctness` rules, a few more such as `eqeqeq` and `no-shadow`, and
+unused variables. Besides that, the rules check one code style: 2 spaces, double quotes, semicolons, trailing commas, one attribute per
 line, self-closing tags and camelCase props in templates. To check only mistakes, turn the style off in both places:
 
 ```ts

@@ -89,8 +89,8 @@ export function lintConfig({ tests = false, style = true, ignore = [], overrides
   const isProduction = process.env.NODE_ENV === "production";
 
   return {
-    plugins: ["typescript"],
-    categories: { correctness: OFF },
+    plugins: ["typescript", "oxc"],
+    categories: { correctness: ERROR },
     ignorePatterns: [...NEVER, ...ignore],
     jsPlugins: [
       { name: "@stylistic", specifier: path("./vendor/stylistic.js") },
@@ -120,10 +120,9 @@ export function lintConfig({ tests = false, style = true, ignore = [], overrides
           }],
           "no-eval": ERROR,
           "shared/no-implied-eval": ERROR,
-          "shared/no-return-await": ERROR,
 
           "typescript/no-explicit-any": WARN,
-          "no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
+          "no-unused-vars": [ERROR, { argsIgnorePattern: "^_" }],
           "no-shadow": ERROR,
         },
       },
@@ -161,7 +160,7 @@ export function vueRules(own = [], { style = true } = {}) {
         ...MISTAKES,
         ...(style ? VUE_STYLE : {}),
         "prefer-const": ERROR,
-        "script/no-unused-vars": [WARN, { argsIgnorePattern: "^_" }],
+        "script/no-unused-vars": [ERROR, { argsIgnorePattern: "^_" }],
       },
     },
     // Nuxt puts pages and layouts into a transition, which needs one root element.

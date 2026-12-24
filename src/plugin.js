@@ -70,7 +70,6 @@ export default {
   meta: { name: "shared" },
   rules: {
     "no-implied-eval": coreRules["no-implied-eval"],
-    "no-return-await": coreRules["no-return-await"],
     // oxlint has this one, but it also reports `for (let d = start; …; d.next())`.
     "prefer-const": coreRules["prefer-const"],
     "no-page-meta-runtime-values": noPageMetaRuntimeValues,

@@ -240,6 +240,17 @@ describe("vue-lint", () => {
     assert.ok(unknown.output.startsWith("vue-lint: Unknown option '--nope'"));
   });
 
+  it("stops on code that is always wrong and on unused variables, and allows return await", () => {
+    write("wrong/a.ts", "export const a = { b: 1, b: 2 };\nexport const c = (x: number) => x > 5 && x < 2;\nconst d = 1;\n");
+    write("wrong/A.vue", screen("  <p />", "const e = 1;"));
+    const { status, output } = run("wrong");
+    assert.equal(status, 1);
+    ["no-dupe-keys", "const-comparisons", "error eslint(no-unused-vars)", "error 'e' is defined but never used"].forEach((text) => assert.ok(output.includes(text), text));
+
+    write("awaited/a.ts", "export async function a() {\n  try {\n    return await fetch(\"/\");\n  } catch {\n    return null;\n  }\n}\n");
+    assert.deepEqual(run("awaited"), { status: 0, output: "" });
+  });
+
   it("fixes scripts and templates", () => {
     write("fix/a.ts", "export const a = 'x'\n");
     write("fix/A.vue", screen("  <p></p>\n  {{ a }}", "const a = 'x'"));
