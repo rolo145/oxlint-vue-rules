@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
+import { findLinks, findVueFiles, isInside, leadsThroughLink, lintVueFiles } from "./vueLinter.js";
 
 /**
  * vue-lint [--fix] [paths...]: oxlint for scripts and the Vue rules for templates, reported together.
@@ -69,7 +70,7 @@ const nameOf = (file) => relative(cwd, file).replaceAll("\\", "/");
 /** A path as an ignore pattern that matches only this path. */
 const asPattern = (file) => `/${nameOf(file).replace(/[\\*?[\]{}!# ]/g, "\\$&")}`;
 
-/** Names in the checked code may hold codes that control the terminal: shows them as text. oxlint's colors stay. */
+/** Names in the checked code may hold codes that control the terminal: shows them as text. Colors stay. */
 function printable(text) {
   return text.replace(/\p{Cc}(?:\[[\d;]*m)?/gu, (found) => {
     if (found === "\n" || found === "\t" || (found.length > 1 && found[0] === "\u001B")) {
@@ -79,13 +80,22 @@ function printable(text) {
   });
 }
 
-function runOxlint(fix = false, links = []) {
+/** @param {string[]} [links] symbolic links; given only to fix, which does not write through them */
+function runOxlint(links) {
   const oxlint = join(dirname(createRequire(import.meta.url).resolve("oxlint/package.json")), "bin/oxlint");
-  const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
-  const options = ["-c", configFile, "--no-error-on-unmatched-pattern", ...(fix ? ["--fix"] : []), ...links.map((link) => `--ignore-pattern=${asPattern(link)}`)];
+  // One line for a problem, as for templates. Without a format oxlint chooses one by where it runs: a terminal, CI, an AI agent.
+  const options = ["-c", configFile, "--format=agent", "--no-error-on-unmatched-pattern"];
+  if (links) {
+    options.push("--fix", "--ignore-pattern=**/node_modules/**", ...links.map((link) => `--ignore-pattern=${asPattern(link)}`));
+  }
+  // An ignore pattern does not stop oxlint from following a link it was given by name.
+  const checked = links ? paths.filter((path) => !leadsThroughLink(resolve(cwd, path), cwd)) : paths;
+  if (!checked.length) {
+    return { code: 0, output: "" };
+  }
   // After "--" a file named like an option is still a file.
-  const child = spawn(process.execPath, [oxlint, ...options, "--", ...paths], {
-    cwd, env: { ...color, ...process.env }, stdio: ["ignore", "pipe", "pipe"],
+  const child = spawn(process.execPath, [oxlint, ...options, "--", ...checked], {
+    cwd, stdio: ["ignore", "pipe", "pipe"],
   });
   const chunks = [];
   child.stdout.on("data", (chunk) => chunks.push(chunk));
@@ -103,10 +113,9 @@ function stop(message) {
 }
 
 async function runVue() {
-  const [{ vue, default: config }, { vueRules }, { findVueFiles, lintVueFiles }] = await Promise.all([
+  const [{ vue, default: config }, { vueRules }] = await Promise.all([
     import(pathToFileURL(configFile).href).catch((error) => stop(`${relative(cwd, configFile)} cannot be read: ${error.message}`)),
     import("./index.js"),
-    import("./vueLinter.js"),
   ]);
   if (!config) {
     stop(`${relative(cwd, configFile)} has no default export. It should end with: export default lintConfig();`);
@@ -126,11 +135,14 @@ async function runVue() {
 
 /** oxlint applies each fix once, and one fix often makes room for the next: repeats until nothing changes. */
 async function fixScripts() {
-  const { findLinks } = await import("./vueLinter.js");
   const links = findLinks(paths, cwd);
-  let last = await runOxlint(true, links);
+  const outside = links.filter((link) => !isInside(link, cwd));
+  if (outside.length) {
+    stop(`--fix does not write through symbolic links, and this one is outside the project: ${outside[0]}. Run vue-lint in its own folder.`);
+  }
+  let last = await runOxlint(links);
   for (let pass = 1; pass < MAX_FIX_PASSES && last.code === 1; pass++) {
-    const next = await runOxlint(true, links);
+    const next = await runOxlint(links);
     if (next.output === last.output) {
       break;
     }

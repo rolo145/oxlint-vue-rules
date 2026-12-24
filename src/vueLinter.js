@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { globSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { globSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
-import { dirname, matchesGlob, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { RuleRunner } from "./engine/index.js";
 
@@ -71,24 +71,47 @@ function readCache(file, key) {
   }
 }
 
-/** The files in a folder whose names end like this, without what git ignores. */
-function listFiles(folder, ending) {
-  try {
-    return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", `*${ending}`], {
-      cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28,
-    }).split("\0").filter(Boolean).map((file) => resolve(folder, file));
-  } catch {
-    return globSync(`**/*${ending}`, { cwd: folder, exclude: UNTRACKED }).map((file) => resolve(folder, file));
-  }
-}
-
 const isLink = (file) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 
-/** Symbolic links under the paths. They may lead out of the project, so --fix does not write through them. */
+export function isInside(file, folder) {
+  const path = relative(folder, file);
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+/** Whether the file, or a folder of the project it is in, is a symbolic link. */
+export function leadsThroughLink(file, cwd) {
+  return file !== cwd && (isLink(file) || (isInside(file, cwd) && leadsThroughLink(dirname(file), cwd)));
+}
+
+function linksIn(folder) {
+  let entries;
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // Nobody can write into a folder that cannot be read.
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isSymbolicLink()) {
+      return [path];
+    }
+    return entry.isDirectory() && entry.name !== "node_modules" && entry.name !== ".git" ? linksIn(path) : [];
+  });
+}
+
+/**
+ * Symbolic links under the paths, apart from installed packages. They may lead out of the project, so --fix does not
+ * write through them. Git is not asked: it does not look into other repositories in the folder, and oxlint does.
+ */
 export function findLinks(paths, cwd) {
-  const found = paths.map((path) => resolve(cwd, path))
-    .flatMap((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ? listFiles(path, "") : [path]);
-  return [...new Set(found)].filter(isLink);
+  const found = paths.map((path) => resolve(cwd, path)).flatMap((path) => {
+    if (leadsThroughLink(path, cwd)) {
+      return [path];
+    }
+    return statSync(path, { throwIfNoEntry: false })?.isDirectory() ? linksIn(path) : [];
+  });
+  return [...new Set(found)];
 }
 
 /** The .vue files under the paths, without what git ignores. */
@@ -98,7 +121,13 @@ export function findVueFiles(paths, cwd, ignore = []) {
     if (statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
       return absolute.endsWith(".vue") ? [absolute] : [];
     }
-    return listFiles(absolute, ".vue");
+    try {
+      return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.vue"], {
+        cwd: absolute, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28,
+      }).split("\0").filter(Boolean).map((file) => resolve(absolute, file));
+    } catch {
+      return globSync("**/*.vue", { cwd: absolute, exclude: UNTRACKED }).map((file) => resolve(absolute, file));
+    }
   });
   return [...new Set(found)]
     .filter((file) => !ignore.some((glob) => matchesGlob(relative(cwd, file).replaceAll("\\", "/"), glob)))
@@ -111,7 +140,7 @@ export function checkFiles(files, rules, { cwd, fix }) {
   const linter = createVueLinter(rules, cwd);
   return files.map((file) => {
     let code = readFileSync(file, "utf8");
-    if (fix && !isLink(file)) {
+    if (fix && !leadsThroughLink(file, cwd)) {
       const fixed = linter.fixText(code, file);
       if (fixed !== code) {
         writeFileSync(file, fixed);
@@ -157,7 +186,7 @@ export async function lintVueFiles(files, rules, { cwd = process.cwd(), fix = fa
   const cacheFile = hasUnversionedPlugin(rules) ? undefined : wantedCache;
   const key = cacheFile && rulesKey(rules);
   const clean = cacheFile ? readCache(cacheFile, key) : {};
-  const nameOf = (file) => relative(cwd, file);
+  const nameOf = (file) => relative(cwd, file).replaceAll("\\", "/");
 
   const changed = files.filter((file) => !clean[nameOf(file)] || clean[nameOf(file)] !== hash(readFileSync(file, "utf8")));
   const results = await checkInParallel(changed, rules, { cwd, fix, configFile });

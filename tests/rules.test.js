@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -35,8 +35,11 @@ const found = (linter, file, code) => linter.lintText(code, file).map(({ line, r
 const screen = (template, script = "const a = 1;") =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n${template}\n</template>\n`;
 
+/** Without what tells oxlint that an AI agent runs it, so the tests see what a person sees. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:CLAUDE|AI_AGENT)/.test(name)));
+
 function runIn(folder, ...args) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js"), ...args], { cwd: join(root, folder), encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js"), ...args], { cwd: join(root, folder), encoding: "utf8", env });
   return { status, output: stdout + stderr };
 }
 
@@ -265,7 +268,7 @@ describe("vue-lint", () => {
   it("leaves the code style and the assertion style alone when a project does not want them", () => {
     const config = (options, vue) => `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\nexport const vue = vueRules(${vue});\nexport default lintConfig(${options});\n`;
     const lintIn = (folder) => {
-      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8", env });
       return { status, output: stdout + stderr };
     };
     for (const [folder, text] of [["plain", config("{ style: false }", "[], { style: false }")], ["default", config("", "")]]) {
@@ -310,7 +313,7 @@ describe("vue-lint", () => {
     write("scripts-only/oxlint.config.mjs", `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig();\n`);
     write("scripts-only/a.js", "export const a = 1;\n");
     const lint = () => {
-      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, "scripts-only"), encoding: "utf8" });
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, "scripts-only"), encoding: "utf8", env });
       return { status, output: stdout + stderr };
     };
     assert.deepEqual(lint(), { status: 0, output: "" });
@@ -320,10 +323,11 @@ describe("vue-lint", () => {
     assert.ok(output.includes("eqeqeq"));
   });
 
-  it("stops when a worker ends without a result", () => {
+  // With fewer cores the files are checked without workers.
+  it("stops when a worker ends without a result", { skip: availableParallelism() < 3 }, () => {
     write("stopped/oxlint.config.mjs", `import { isMainThread } from "node:worker_threads";\nimport { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\n\nif (!isMainThread) {\n  process.exit(3);\n}\nexport const vue = vueRules();\nexport default lintConfig();\n`);
     Array.from({ length: 90 }, (_item, index) => write(`stopped/F${index}.vue`, screen("  <p>{{ a }}</p>")));
-    const { status, stderr } = spawnSync(process.execPath, [source("cli.js"), "--no-cache"], { cwd: join(root, "stopped"), encoding: "utf8", timeout: 20_000 });
+    const { status, stderr } = spawnSync(process.execPath, [source("cli.js"), "--no-cache"], { cwd: join(root, "stopped"), encoding: "utf8", env, timeout: 20_000 });
     assert.equal(status, 1);
     assert.ok(stderr.includes("A worker stopped without a result, with code 3."));
   });
@@ -339,7 +343,7 @@ describe("vue-lint", () => {
     const lintIn = (folder, config) => {
       write(`${folder}/oxlint.config.mjs`, config);
       write(`${folder}/A.vue`, screen("  <p>{{ a }}</p>"));
-      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8" });
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, folder), encoding: "utf8", env });
       return { status, output: stdout + stderr };
     };
     const imports = `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};\n`;
@@ -387,7 +391,7 @@ describe("vue-lint", () => {
     if (git) {
       assert.equal(spawnSync("git", ["init", "-q"], { cwd: join(root, folder) }).status, 0);
     }
-    for (const paths of [[], ["A.vue", "[id]/a.ts"]]) {
+    for (const paths of [[], ["A.vue", "[id]/a.ts"], ["A.vue", "deep", "deep/b.ts"]]) {
       const { status, output } = runIn(folder, "--fix", ...paths);
       assert.equal(status, 1);
       assert.ok(output.includes("A.vue:6:6: error"), output);
@@ -397,6 +401,39 @@ describe("vue-lint", () => {
     }
     assert.equal(readFileSync(join(root, folder, "[id]/own.ts"), "utf8"), "export const a = \"x\";\n");
   }));
+
+  it("does not fix through a link in another repository inside the project or in a folder outside it", { skip: process.platform === "win32" }, () => {
+    const script = "export const a = 'x';\n";
+    write("nested-target/a.ts", script);
+    write("nested-target/A.vue", screen("  <p></p>\n  {{ a }}"));
+    write("nested/oxlint.config.mjs", `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig();\n`);
+    write("nested/inner/own.ts", script);
+    write("beside/own.ts", script);
+    ["nested", "nested/inner"].forEach((folder) => assert.equal(spawnSync("git", ["init", "-q"], { cwd: join(root, folder) }).status, 0));
+    symlinkSync(join(root, "nested-target/a.ts"), join(root, "nested/inner/a.ts"));
+    symlinkSync(join(root, "nested-target"), join(root, "beside/linked"));
+
+    assert.equal(runIn("nested", "--fix").status, 1);
+    assert.equal(readFileSync(join(root, "nested/inner/own.ts"), "utf8"), "export const a = \"x\";\n");
+    for (const path of ["beside", "beside/linked"]) {
+      const { status, output } = runIn("nested", "--fix", join(root, path));
+      assert.equal(status, 2);
+      assert.match(output, /^vue-lint: --fix does not write through symbolic links, .+\n$/);
+    }
+    assert.equal(readFileSync(join(root, "beside/own.ts"), "utf8"), script);
+    assert.equal(readFileSync(join(root, "nested-target/a.ts"), "utf8"), script);
+    assert.equal(readFileSync(join(root, "nested-target/A.vue"), "utf8"), screen("  <p></p>\n  {{ a }}"));
+  });
+
+  it("writes the same for a person, in CI and for an AI agent", () => {
+    write("same/a.ts", "var a = 'x';\n");
+    write("same/A.vue", screen("  <p>{{ a }}</p>", "const a = ;"));
+    const outputs = [{}, { CI: "true", GITHUB_ACTIONS: "true" }, { CLAUDECODE: "1", AI_AGENT: "1" }].map((more) =>
+      spawnSync(process.execPath, [source("cli.js"), "same"], { cwd: root, encoding: "utf8", env: { ...env, ...more } }).stdout.split("\n").sort());
+    assert.equal(outputs[0].filter((line) => line.includes("Unexpected token")).length, 1);
+    assert.deepEqual(outputs[1], outputs[0]);
+    assert.deepEqual(outputs[2], outputs[0]);
+  });
 
   it("shows codes that control the terminal as text", () => {
     write("codes/A.vue", "<template>\n  <p \u001B]0;x\u0007a=\"1\" />\n</template>\n");
@@ -422,7 +459,7 @@ export default lintConfig();
 
   it("ends quietly when nobody reads its output any more", { skip: process.platform === "win32" }, () => {
     write("pipe/a.ts", "var a = 'x';\n");
-    const { stderr } = spawnSync("sh", ["-c", "\"$0\" \"$1\" pipe | true", process.execPath, source("cli.js")], { cwd: root, encoding: "utf8" });
+    const { stderr } = spawnSync("sh", ["-c", "\"$0\" \"$1\" pipe | true", process.execPath, source("cli.js")], { cwd: root, encoding: "utf8", env });
     assert.equal(stderr, "");
   });
 
