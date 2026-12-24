@@ -112,7 +112,7 @@ createVueLinter(vue).lintText(code, "designs/area/feature/01/a.vue"); // [{ line
 
 1. Change it in `src/` and add a test.
 2. `npm test && npm run lint`
-3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.6.1`).
+3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.7.1`).
 4. `npm publish`
 
 ## The bundled rules
