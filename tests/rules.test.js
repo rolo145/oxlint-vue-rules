@@ -303,6 +303,28 @@ describe("vue-lint", () => {
     assert.equal(readFileSync(join(root, "whole/node_modules/x/a.ts"), "utf8"), "var a = 'x'\n");
   });
 
+  it("checks a project without Vue, with its config in oxlint.config.mjs", () => {
+    write("scripts-only/oxlint.config.mjs", `import { lintConfig } from ${JSON.stringify(source("index.js"))};\n\nexport default lintConfig();\n`);
+    write("scripts-only/a.js", "export const a = 1;\n");
+    const lint = () => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [source("cli.js")], { cwd: join(root, "scripts-only"), encoding: "utf8" });
+      return { status, output: stdout + stderr };
+    };
+    assert.deepEqual(lint(), { status: 0, output: "" });
+    write("scripts-only/b.js", "export const b = a == 1;\n");
+    const { status, output } = lint();
+    assert.equal(status, 1);
+    assert.ok(output.includes("eqeqeq"));
+  });
+
+  it("stops when a worker ends without a result", () => {
+    write("stopped/oxlint.config.mjs", `import { isMainThread } from "node:worker_threads";\nimport { lintConfig, vueRules } from ${JSON.stringify(source("index.js"))};\n\nif (!isMainThread) {\n  process.exit(3);\n}\nexport const vue = vueRules();\nexport default lintConfig();\n`);
+    Array.from({ length: 90 }, (_item, index) => write(`stopped/F${index}.vue`, screen("  <p>{{ a }}</p>")));
+    const { status, stderr } = spawnSync(process.execPath, [source("cli.js"), "--no-cache"], { cwd: join(root, "stopped"), encoding: "utf8", timeout: 20_000 });
+    assert.equal(status, 1);
+    assert.ok(stderr.includes("A worker stopped without a result, with code 3."));
+  });
+
   it("fails loudly for a path that does not exist", () => {
     assert.equal(run("nowhere").status, 2);
   });

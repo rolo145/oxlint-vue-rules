@@ -65,7 +65,8 @@ To stop a deploy on errors, run it before the build: `npm run lint && npm run bu
 - **Vue 3**, with Nuxt or without it, in TypeScript or JavaScript. The rules are not made for Vue 2.
 - **Projects without Vue** work too: only the scripts are checked. There are no rules for React.
 - **Node 22.18** or later.
-- The config needs `"type": "module"` in `package.json`. Without it, name the file `oxlint.config.mjs`.
+- The config is an ES module. Without `"type": "module"` in `package.json` Node prints a warning on every run; name
+  the file `oxlint.config.mjs` to avoid it.
 
 ## What it checks
 
@@ -174,6 +175,8 @@ export const vue = vueRules(designRules({ components: new URL("system/components
 
 - **Versions:** until 1.0 a new minor version may add or change rules, so keep the version exact.
 - **Editor:** oxlint's extension reads the same config, but shows only problems in scripts.
+- **pnpm:** oxlint comes with this package, but pnpm does not put it into the project's `node_modules`, where the
+  editor's extension looks for it. Install `oxlint` in the project too, in the version this package uses.
 - **TypeScript:** any version, the package does not use it.
 - **Cache:** `.vue` files without a problem are remembered in `node_modules/.cache/vue-lint` and checked again when they
   or the rules change. `--no-cache` checks everything.

@@ -81,7 +81,7 @@ export function findVueFiles(paths, cwd, ignore = []) {
     }
   });
   return [...new Set(found)]
-    .filter((file) => !ignore.some((glob) => matchesGlob(relative(cwd, file), glob)))
+    .filter((file) => !ignore.some((glob) => matchesGlob(relative(cwd, file).replaceAll("\\", "/"), glob)))
     .filter((file) => statSync(file, { throwIfNoEntry: false }))
     .sort();
 }
@@ -112,6 +112,8 @@ function runWorker(data) {
     const worker = new Worker(new URL("./worker.js", import.meta.url), { workerData: data });
     worker.once("message", done);
     worker.once("error", fail);
+    // After a message this does nothing; without one the run would wait forever.
+    worker.once("exit", (code) => fail(new Error(`A worker stopped without a result, with code ${code}.`)));
   });
 }
 
