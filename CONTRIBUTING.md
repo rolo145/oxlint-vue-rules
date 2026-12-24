@@ -17,8 +17,6 @@
 3. Raise the version in `package.json` and `package-lock.json`, commit, and tag the commit with the same version (`v0.8.0`).
 4. `npm publish`
 
-GitHub runs the tests on every push, on Linux, macOS and Windows, and checks that `src/vendor/` is what `build/` makes.
-
 ## Update the bundled rules
 
 `src/vendor/` holds the rules of `eslint-plugin-vue` and `@stylistic/eslint-plugin`, a few of ESLint's own rules, and the
