@@ -58,6 +58,10 @@ Add the command to `package.json`:
 | `vue-lint --fix` | writes the fixes |
 | `vue-lint --help` | shows all options |
 
+**In a project that already has code**, the first run may report a lot, because the code style is checked too: double
+quotes, semicolons, two spaces. Either let `vue-lint --fix` rewrite it, in a commit of its own, or
+[check only mistakes](#change-the-rules).
+
 To stop a deploy on errors, run it before the build: `npm run lint && npm run build`. Warnings do not stop it.
 
 ## Where it works
@@ -67,6 +71,26 @@ To stop a deploy on errors, run it before the build: `npm run lint && npm run bu
 - **Node 24.8** or later.
 - The config is an ES module. Without `"type": "module"` in `package.json` Node prints a warning on every run; name
   the file `oxlint.config.mjs` to avoid it.
+
+## Coming from ESLint
+
+| | ESLint with `eslint-plugin-vue` | This package |
+|---|---|---|
+| Scripts | ESLint | oxlint |
+| Templates | ESLint | the same rules of `eslint-plugin-vue`, on a small engine of this package |
+| To install | ESLint, the plugin, parsers and their configs | one package, which brings oxlint |
+| `eslint-disable` comments | yes | yes |
+| Other ESLint plugins | yes | not set up for you |
+
+To switch, add the config above, run `vue-lint`, and when you are content with it, remove ESLint, its plugins and its
+config. Rules you changed for templates keep their names and options in `vueRules`.
+
+**Stay with ESLint** if you need one of these:
+
+- templates in Pug: they are skipped without a word
+- JSX or TSX inside a `.vue` file: it cannot be read
+- rules that need types, such as those of `typescript-eslint` with type information
+- problems in templates shown in the editor: it shows only those in scripts
 
 ## What it checks
 
@@ -153,24 +177,6 @@ All rules of [`eslint-plugin-vue`](https://eslint.vuejs.org/rules/) are in the p
 | `ignore` | `[]` | more files to leave out, as globs |
 | `overrides` | `[]` | what only this project needs, as oxlint overrides |
 
-## Design studios
-
-Optional and experimental. For a Nuxt UI project that keeps screens in `designs/` and its design system in `system/`:
-screens may use only the system's components and theme colors, so no `<button>`, `bg-slate-100`, `shadow-md` or
-`<style>`.
-
-```ts
-import { designRules } from "@roland.botka/oxlint-vue-rules/design";
-
-export const vue = vueRules(designRules({ components: new URL("system/components/", import.meta.url) }));
-```
-
-| Option | Meaning |
-|---|---|
-| `components` | the folder with the system's components |
-| `allowedInComponents` | classes only the system's components may use although a rule forbids them: `"shadow-own-[\\w-]+"` |
-| `svgTokens` | beginnings of the theme variables allowed as colors in SVG; `["--ui-"]` by default |
-
 ## Good to know
 
 - **Versions:** until 1.0 a new minor version may add or change rules, so keep the version exact.
@@ -182,10 +188,15 @@ export const vue = vueRules(designRules({ components: new URL("system/components
   or the rules change. `--no-cache` checks everything.
 - **Links:** `--fix` does not write through symbolic links, which may lead out of the project. Name the real file.
 - **The config is code:** `vue-lint` runs `oxlint.config.ts`, so do not use it on a project you do not trust.
+- **Nuxt 3:** pages and layouts need one root element, but this is checked only in `app/pages` and `app/layouts`. With
+  `pages/` in the project's folder, add
+  `{ files: ["{pages,layouts}/**/*.vue"], rules: { "vue/no-multiple-template-root": "error" } }` to `vueRules`.
 - **How it works:** a small engine in `src/engine/` runs the rules of `eslint-plugin-vue` in place of ESLint. When oxlint
   reads templates itself, the engine goes away.
-- **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from `@roland.botka/oxlint-vue-rules/vue` returns
-  the problems as `[{ line, column, ruleId, severity, message }]`.
+- **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from
+  `@roland.botka/oxlint-vue-rules/vue` returns the problems as `[{ line, column, ruleId, severity, message }]`.
+- **Design studios:** optional, experimental rules that keep designs written in Vue to a design system, see
+  [docs/design-studios.md](docs/design-studios.md).
 
 To change the package itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
