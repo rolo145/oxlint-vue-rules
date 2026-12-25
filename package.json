@@ -1,5 +1,5 @@
 {
-  "name": "@rolo145/oxlint-vue-rules",
+  "name": "@roland.botka/oxlint-vue-rules",
   "version": "0.7.1",
   "description": "Lint for Vue projects without ESLint: oxlint for scripts, eslint-plugin-vue's rules for templates. Works with Nuxt and plain TypeScript too.",
   "keywords": [

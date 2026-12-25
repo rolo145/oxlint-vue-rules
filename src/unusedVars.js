@@ -134,4 +134,4 @@ const noUnusedVars = {
   }),
 };
 
-export const vueScriptPlugin = { meta: { name: "@rolo145/oxlint-vue-rules/script", version }, rules: { "no-unused-vars": noUnusedVars } };
+export const vueScriptPlugin = { meta: { name: "@roland.botka/oxlint-vue-rules/script", version }, rules: { "no-unused-vars": noUnusedVars } };

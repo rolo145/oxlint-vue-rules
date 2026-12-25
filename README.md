@@ -28,13 +28,13 @@ src/List.vue:8:5: error Elements in iteration expect to have 'v-bind:key' direct
 ## Start
 
 ```bash
-npm install --save-dev --save-exact @rolo145/oxlint-vue-rules
+npm install --save-dev --save-exact @roland.botka/oxlint-vue-rules
 ```
 
 Create `oxlint.config.ts` in the project's folder:
 
 ```ts
-import { lintConfig, vueRules } from "@rolo145/oxlint-vue-rules";
+import { lintConfig, vueRules } from "@roland.botka/oxlint-vue-rules";
 
 // templates
 export const vue = vueRules();
@@ -160,7 +160,7 @@ screens may use only the system's components and theme colors, so no `<button>`,
 `<style>`.
 
 ```ts
-import { designRules } from "@rolo145/oxlint-vue-rules/design";
+import { designRules } from "@roland.botka/oxlint-vue-rules/design";
 
 export const vue = vueRules(designRules({ components: new URL("system/components/", import.meta.url) }));
 ```
@@ -184,7 +184,7 @@ export const vue = vueRules(designRules({ components: new URL("system/components
 - **The config is code:** `vue-lint` runs `oxlint.config.ts`, so do not use it on a project you do not trust.
 - **How it works:** a small engine in `src/engine/` runs the rules of `eslint-plugin-vue` in place of ESLint. When oxlint
   reads templates itself, the engine goes away.
-- **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from `@rolo145/oxlint-vue-rules/vue` returns
+- **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from `@roland.botka/oxlint-vue-rules/vue` returns
   the problems as `[{ line, column, ruleId, severity, message }]`.
 
 To change the package itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
