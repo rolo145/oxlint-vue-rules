@@ -86,9 +86,33 @@ describe("vueRules", () => {
     assert.deepEqual(names, ["2 second", "3 inner", "6 again", "9 count"]);
   });
 
-  it("wants const unless the template writes to the variable", () => {
+  it("wants const for a variable nobody writes to", () => {
     assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ a }}</p>", "let a = 1;")), ["2 prefer-const"]);
   });
+
+  [
+    ["a handler", "  <p @click=\"a = 2\">{{ a }}</p>"],
+    ["an increment", "  <p @click=\"a++\">{{ a }}</p>"],
+    ["a function", "  <p :ref=\"(el) => { a = el; }\">{{ a }}</p>"],
+    ["v-model", "  <input v-model=\"a\">"],
+    ["v-model with a type", "  <input v-model=\"(a as string)\">"],
+  ].forEach(([name, template]) => it(`leaves let alone when the template writes to the variable in ${name}`, () => {
+    const code = screen(template, "let a: unknown = null;");
+    assert.ok(!found(shared, "app/A.vue", code).includes("2 prefer-const"));
+    assert.ok(shared.fixText(code, "app/A.vue").includes("let a: unknown"));
+  }));
+
+  it("fixes no half of a declaration the template writes to", () => {
+    const code = screen("  <p @click=\"a = 2\">{{ a }}{{ b }}</p>", "let { a, b } = c();\nfunction c() {\n  return { a: 1, b: 2 };\n}");
+    assert.ok(shared.fixText(code, "app/A.vue").includes("let { a, b }"));
+  });
+
+  [
+    ["a v-for variable of the same name", "  <p\n    v-for=\"a in b\"\n    :key=\"a\"\n    @click=\"a = 2\"\n  />"],
+    ["a field of what it holds", "  <input v-model=\"a.name\">"],
+  ].forEach(([name, template]) => it(`still wants const when the template writes only to ${name}`, () => {
+    assert.ok(found(shared, "app/A.vue", screen(template, "let a = { name: 1 };\nconst b = [1];\nconst d = a;\nprovide(\"d\", d);")).includes("2 prefer-const"));
+  }));
 
   [
     ["reports a v-for without a key", "  <p v-for=\"i in a\">{{ i }}</p>", "vue/require-v-for-key"],
