@@ -20,6 +20,19 @@ system/    the design system: components/, docs/, foundations/
 | Shadows | `shadow-md` | |
 | Own styles | `<style>`, `style="…"` | classes and theme variables |
 
+Tailwind's colors, shadows such as `shadow-md` and values such as `text-[13px]` are found in scripts too: in the script
+of a design or of the system, and in the `.ts` files of a design's `_data/` and `_components/`:
+
+```ts
+const tone = { late: "bg-red-500 text-[13px]" };
+```
+
+A string in a script may be any text, so only what is surely a class is reported there. These are not found:
+
+- a class in a string with other words, such as `"card bg-red-500"`, because that may be a sentence
+- a class put together from parts (`` `bg-${color}-500` ``) or written as a key (`{ "bg-red-500": isLate }`)
+- `shadow` alone, icons (`i-lucide-check`) and properties such as `[color:red]`
+
 In screens, a comment such as `eslint-disable` does not switch these rules off.
 
 ## Use it

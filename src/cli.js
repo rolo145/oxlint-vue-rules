@@ -123,10 +123,10 @@ function stop(message) {
   process.exit(2);
 }
 
-/** The .vue files, or the end with git's reason when they cannot be told from the ignored ones. */
-function vueFilesOf(ignorePatterns) {
+/** The files for the Vue rules, or the end with git's reason when they cannot be told from the ignored ones. */
+function vueFilesOf(ignorePatterns, rules) {
   try {
-    return findVueFiles(paths, cwd, ignorePatterns, { fix: values.fix });
+    return findVueFiles(paths, cwd, ignorePatterns, { fix: values.fix, rules });
   } catch (error) {
     if (error instanceof GitError) {
       stop(error.message);
@@ -143,7 +143,7 @@ async function runVue() {
   if (!config) {
     stop(`${relative(cwd, configFile)} has no default export. It should end with: export default lintConfig();`);
   }
-  return lintVueFiles(vueFilesOf(config.ignorePatterns), vue ?? vueRules(), {
+  return lintVueFiles(vueFilesOf(config.ignorePatterns, vue), vue ?? vueRules(), {
     cwd,
     fix: values.fix,
     configFile,
@@ -207,5 +207,5 @@ if (scripts.code !== 0 || /warning/i.test(scripts.output)) {
   process.stdout.write(scripts.output);
 }
 if (problems.length) {
-  console.log(`\n${problems.length} problem${problems.length === 1 ? "" : "s"} in .vue files.`);
+  console.log(`\n${problems.length} problem${problems.length === 1 ? "" : "s"} in .vue files${problems.every(({ file }) => file.endsWith(".vue")) ? "" : " and scripts of designs"}.`);
 }

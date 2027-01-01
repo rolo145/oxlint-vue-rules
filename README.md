@@ -198,8 +198,8 @@ All rules of [`eslint-plugin-vue`](https://eslint.vuejs.org/rules/) are in the p
   reads templates itself, the engine goes away.
 - **In your own tests:** `createVueLinter(vue).lintText(code, "app/A.vue")` from
   `@roland.botka/oxlint-vue-rules/vue` returns the problems as `[{ line, column, ruleId, severity, message }]`.
-- **Design studios:** optional, experimental rules that keep designs written in Vue to a design system, see
-  [docs/design-studios.md](docs/design-studios.md).
+- **Design studios:** optional, experimental rules that keep designs written in Vue, and the classes in their scripts, to a
+  design system, see [docs/design-studios.md](docs/design-studios.md).
 
 To change the package itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

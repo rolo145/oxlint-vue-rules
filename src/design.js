@@ -19,21 +19,31 @@ const COLOR_UTILITIES = "text|bg|border(?:-[xytrblse])?|ring|ring-offset|divide|
 // Arbitrary values are allowed only for layout sizes and grid tracks, never for color, type, spacing or radius.
 const ARBITRARY_ALLOWED = "grid-cols|grid-rows|w|h|min-w|max-w|min-h|max-h|size";
 
+// A string in a script may be any text, so there a class counts only when it cannot be anything else: a utility of
+// Tailwind with a value that only CSS has. `user-[id]`, `[draft]`, `shadow` and `i-lucide-check` are left alone.
+const ARBITRARY_UTILITIES = `${COLOR_UTILITIES}|[pm][xytrblse]?|gap(?:-[xy])?|space-[xy]|rounded(?:-(?:[trblse]|[tb][lr]|[se][se]))?|leading|tracking|font|top|right|bottom|left|inset(?:-[xy])?|translate-[xy]|rotate|scale|opacity|blur|z`;
+const CSS_VALUE = String.raw`(?:#|--|-?\.?\d|[a-z-]+\().*`;
+
+// `inScript` is what the rule looks for in scripts; a rule without it checks only templates.
 const classRules = [
   {
     pattern: new RegExp(`${VARIANTS}(?:${COLOR_UTILITIES})-(?:(?:${PALETTE})-\\d+|black|white)(?:\\/\\d+)?$`),
+    inScript: new RegExp(`${VARIANTS}(?:(?:${COLOR_UTILITIES})-(?:${PALETTE})-\\d+|(?:text|bg|border|ring|fill|stroke)-(?:black|white))(?:\\/\\d+)?$`),
     message: "Use a theme color class (text-muted, bg-elevated, border-default, …), not a Tailwind palette color.",
   },
   {
     pattern: new RegExp(`${VARIANTS}-?(?!(?:${ARBITRARY_ALLOWED})-\\[)[\\w-]+-\\[.+\\]$`),
+    inScript: new RegExp(`${VARIANTS}-?(?:${ARBITRARY_UTILITIES})-\\[${CSS_VALUE}\\]$`),
     message: "Arbitrary values are allowed only for sizes and grid tracks. Use the Tailwind scale or a theme token.",
   },
   {
     pattern: new RegExp(`${VARIANTS}\\[(?!--ui-[\\w-]+:var\\(--ui-[\\w-]+\\)\\]$).*\\]$`),
+    inScript: new RegExp(`${VARIANTS}\\[(?!--ui-[\\w-]+:var\\(--ui-[\\w-]+\\)\\]$)--[\\w-]+:.+\\]$`),
     message: "Arbitrary properties are allowed only to point one theme token at another: [--ui-bg:var(--ui-bg-inverted)].",
   },
   {
     pattern: new RegExp(`${VARIANTS}(?:inset-|drop-)?shadow(?:-(?!none$).+)?$`),
+    inScript: new RegExp(`${VARIANTS}(?:inset-|drop-)?shadow-(?:2xs|xs|sm|md|lg|xl|2xl|inner)$`),
     message: "The design system has no shadows.",
   },
   {
@@ -57,6 +67,19 @@ function classStrings(node) {
   }
 }
 
+// Classes that are also words. A string with any other plain word is a sentence, which may only mention a class.
+const PLAIN_CLASSES = new Set(["absolute", "block", "border", "capitalize", "container", "contents", "fixed", "flex", "grid", "group", "grow", "hidden",
+  "inline", "invisible", "isolate", "italic", "lowercase", "outline", "peer", "relative", "resize", "ring", "rounded", "shadow", "shrink", "static",
+  "sticky", "table", "transform", "transition", "truncate", "underline", "uppercase", "visible"]);
+
+/** The classes in a script's string, or none when it is a text. What touches a `${…}` is not a whole class. */
+function scriptClasses(node) {
+  const value = node.type === "Literal" ? node.value : node.quasis.map((quasi) => quasi.value.cooked ?? "").join("\0");
+  if (typeof value !== "string" || node.parent.key === node) return [];
+  const names = value.split(/\s+/).filter(Boolean);
+  return names.every((name) => PLAIN_CLASSES.has(name) || /[-:[\d\0].*(?<![,.;?])$/.test(name)) ? names.filter((name) => !name.includes("\0")) : [];
+}
+
 const classRule = {
   meta: {
     type: "problem",
@@ -71,18 +94,23 @@ const classRule = {
     const allowed = allowedInComponents && /[\\/]system[\\/]components[\\/]/.test(context.filename) ?
       new RegExp(`${VARIANTS}(?:${allowedInComponents})$`) :
       null;
-    const check = (node, value) => {
-      for (const name of String(value).split(/\s+/).filter(Boolean)) {
-        const rule = allowed?.test(name) ? undefined : classRules.find(({ pattern }) => pattern.test(name));
+    const checkNames = (node, names, where) => {
+      for (const name of names) {
+        const rule = allowed?.test(name) ? undefined : classRules.find((candidate) => candidate[where]?.test(name));
         if (rule) context.report({ node, message: `\`${name}\`: ${rule.message}` });
       }
     };
+    const check = (node, value) => checkNames(node, String(value).split(/\s+/).filter(Boolean), "pattern");
     return context.sourceCode.parserServices.defineTemplateBodyVisitor({
       "VAttribute[directive=false][key.name='class']"(node) {
         if (node.value) check(node, node.value.value);
       },
       "VAttribute[directive=true][key.name.name='bind'][key.argument.name='class']"(node) {
         for (const value of classStrings(node.value?.expression)) check(node, value);
+      },
+    }, {
+      "Literal, TemplateLiteral"(node) {
+        checkNames(node, scriptClasses(node), "inScript");
       },
     });
   },
@@ -162,6 +190,15 @@ export function designRules({ components, allowedInComponents, svgTokens = ["--u
         "design-system/theme-classes": allowedInComponents ? [ERROR, { allowedInComponents }] : ERROR,
         ...noStyle(svgTokens),
       },
+    },
+
+    // Classes kept next to the screens, such as a map of a status to its color. `scripts` makes vue-lint look for these files.
+    {
+      files: ["designs/**/{_data,_components}/**/*.ts"],
+      scripts: true,
+      linterOptions: { noInlineConfig: true },
+      plugins: { "design-system": plugin },
+      rules: { "design-system/theme-classes": ERROR },
     },
 
     // Screens, their helpers and component examples: only system components on top of layout HTML.
