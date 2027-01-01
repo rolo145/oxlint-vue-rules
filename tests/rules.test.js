@@ -278,6 +278,50 @@ describe("designRules", () => {
     const own = createVueLinter(vueRules(designRules({ components, svgTokens: ["--ui-", "--color-own-"] })), root);
     assert.deepEqual(found(own, file, code), []);
   });
+
+  const data = "designs/area/feature/_data/tone.ts";
+  const names = (file, code) => design.lintText(code, file).map(({ line, message }) => `${line} ${message.split("`")[1]}`);
+
+  it("finds forbidden classes kept in a screen's script", () => {
+    const script = "const tone = { late: \"bg-red-500 text-[13px] shadow-lg\" };\nconst a = `flex ${tone.late} hover:text-white`;";
+    const code = screen("  <div :class=\"tone.late\">{{ a }}</div>", script);
+    assert.deepEqual(names(path, code), ["2 bg-red-500", "2 text-[13px]", "2 shadow-lg", "3 hover:text-white"]);
+    assert.ok(design.lintText(code, path).every(({ ruleId, severity }) => ruleId === "design-system/theme-classes" && severity === 2));
+  });
+
+  it("finds them in the .ts files of _data and _components, which cannot switch the rule off", () => {
+    const code = "/* eslint-disable */\nexport const tone = {\n  late: \"bg-red-500\",\n  done: \"[--ui-bg:#fff] p-[3px] rounded-[var(--own)]\",\n};\n";
+    const expected = ["3 bg-red-500", "4 [--ui-bg:#fff]", "4 p-[3px]", "4 rounded-[var(--own)]"];
+    assert.deepEqual(names(data, code), expected);
+    assert.deepEqual(names("designs/area/feature/_components/tone.ts", code), expected);
+    assert.deepEqual(names("designs/area/feature/tone.ts", code), []);
+    assert.deepEqual(names("app/_data/tone.ts", code), []);
+  });
+
+  it("allows a project's own depth classes in the scripts of components only", () => {
+    const own = createVueLinter(vueRules(designRules({ components, allowedInComponents: "shadow-(?:own-[\\w-]+|lg)" })), root);
+    const code = screen("  <div :class=\"a\" />", "const a = \"shadow-lg\";");
+    assert.deepEqual(found(own, "system/components/Menu.vue", code), []);
+    assert.deepEqual(found(own, path, code), ["2 design-system/theme-classes"]);
+  });
+
+  it("leaves ordinary text in scripts alone", () => {
+    const texts = [
+      "red shoes", "No shadows, a shadow", "shadow", "shadow-root", "drop-shadow", "red-500", "#ff0000", "white", "black",
+      "i-lucide-check", "i-new-1", "from-white", "to-black", "[draft]", "[vite:css]", "[color:red]", "user-[id]", "from-[date]", "text-[name]", "/blog/[slug]",
+      "https://example.com/bg-red-500", "./bg-red-500.ts", "bg-red-500.png", "text-red-500-old",
+      "Use bg-red-500 here", "replace bg-red-500 with a theme color", "`bg-red-500`", "bg-red-500, text-white",
+      "grid grid-cols-[1fr_20rem] w-[3px]", "text-muted bg-elevated shadow-none", "[--ui-bg:var(--ui-bg-inverted)]",
+    ];
+    const code = [
+      "import { look } from \"./bg-red-500\";",
+      `export const texts = ${JSON.stringify(texts)};`,
+      "export const byKey = { \"bg-red-500\": look };",
+      "export const url = (id: string) => [`https://example.com/${id}-bg-red-500`, `${id}bg-red-500`, `bg-red-500${id}`, `use ${id} bg-red-500`];",
+      "",
+    ].join("\n");
+    assert.deepEqual(names(data, code), []);
+  });
 });
 
 describe("the cache", () => {
@@ -309,6 +353,28 @@ describe("the cache and a project's own rules", () => {
 });
 
 describe("vue-lint", () => {
+  it("checks the .ts files of designs, and only with the rules for designs", () => {
+    const config = (rules) => `import { lintConfig, vueRules } from ${JSON.stringify(sourceUrl("index.js"))};
+import { designRules } from ${JSON.stringify(sourceUrl("design.js"))};
+export const vue = vueRules(${rules});
+export default lintConfig({ ignore: ["designs/old/**"] });
+`;
+    const tone = "export const tone = \"bg-red-500\";\n";
+    const files = ["designs/a/_data/tone.ts", "designs/a/tone.ts", "designs/old/_data/tone.ts", "app/tone.ts"];
+    for (const studio of ["studio", "plain"]) {
+      files.forEach((file) => write(`${studio}/${file}`, tone));
+    }
+    write("studio/oxlint.config.ts", config(`designRules({ components: ${JSON.stringify(components)} })`));
+    write("plain/oxlint.config.ts", config("").replace(/^import \{ designRules.*\n/m, ""));
+    const message = "error `bg-red-500`: Use a theme color class (text-muted, bg-elevated, border-default, …), not a Tailwind palette color. (design-system/theme-classes)";
+    const expected = { status: 1, output: `designs/a/_data/tone.ts:1:21: ${message}\n\n1 problem in .vue files and scripts of designs.\n` };
+    assert.deepEqual(runIn("studio"), expected);
+    assert.deepEqual(runIn("studio", "designs/a/_data/tone.ts"), expected);
+    assert.deepEqual(runIn("studio", "--fix"), expected);
+    assert.deepEqual(runIn("studio", "designs/a/tone.ts", "app"), { status: 0, output: "" });
+    assert.deepEqual(runIn("plain"), { status: 0, output: "" });
+  });
+
   it("passes a clean project", () => {
     write("app/Good.vue", screen("  <p>{{ a }}</p>"));
     write("app/good.ts", "export const a: string = \"x\";\n");

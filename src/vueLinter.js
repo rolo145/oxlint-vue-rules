@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { RuleRunner } from "./engine/index.js";
 import { ignoredBy } from "./ignored.js";
+import { picomatch } from "./vendor/vue.js";
 
 /**
  * Checks what oxlint cannot see in .vue files: templates and the file as a whole. The rules are eslint-plugin-vue's,
@@ -166,19 +167,24 @@ const isInRepository = (folder) => existsSync(join(folder, ".git")) || (folder !
 export class GitError extends Error {}
 
 /**
- * The .vue files under the paths, without what git ignores and what the config's ignorePatterns leave out.
+ * The .vue files under the paths, and the .ts files that rules with `scripts` name, without what git ignores and what
+ * the config's ignorePatterns leave out.
  * @param {object} [options]
  * @param {boolean} [options.fix] whether the files will be written: then not knowing what git ignores is an error
+ * @param {object[]} [options.rules] the project's vueRules()
  */
-export function findVueFiles(paths, cwd, ignorePatterns = [], { fix = false } = {}) {
+export function findVueFiles(paths, cwd, ignorePatterns = [], { fix = false, rules = [] } = {}) {
   const isIgnored = ignoredBy(ignorePatterns);
+  const scripts = rules.filter((entry) => entry.scripts).flatMap(({ files }) => files);
+  const isScript = scripts.length ? picomatch(scripts, { dot: true }) : () => false;
+  const wanted = scripts.length ? ["*.vue", "*.ts"] : ["*.vue"];
   const found = paths.flatMap((path) => {
     const absolute = resolve(cwd, path);
     if (statOf(absolute)?.isFile()) {
-      return absolute.endsWith(".vue") ? [absolute] : [];
+      return [absolute];
     }
     try {
-      return execFileSync("git", ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.vue"], {
+      return execFileSync("git", ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...wanted], {
         cwd: absolute, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28,
       }).split("\0").filter(Boolean).map((file) => resolve(absolute, file));
     } catch (error) {
@@ -186,10 +192,11 @@ export function findVueFiles(paths, cwd, ignorePatterns = [], { fix = false } = 
         const reason = String(error.stderr || error.message).split("\n")[0].replace(/^fatal: /, "");
         throw new GitError(`--fix needs git to know which files to leave out, and git failed: ${reason}`);
       }
-      return globSync("**/*.vue", { cwd: absolute, exclude: UNTRACKED }).map((file) => resolve(absolute, file));
+      return globSync(wanted.map((name) => `**/${name}`), { cwd: absolute, exclude: UNTRACKED }).map((file) => resolve(absolute, file));
     }
   });
   return [...new Set(found)]
+    .filter((file) => file.endsWith(".vue") || isScript(withSlashes(relative(cwd, file))))
     .filter((file) => !isIgnored(withSlashes(relative(cwd, file))))
     .filter((file) => statOf(file)?.isFile())
     .sort();
