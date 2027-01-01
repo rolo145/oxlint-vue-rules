@@ -14,7 +14,7 @@ export function lintConfig(options?: {
   tests?: boolean;
   /** Whether the code style is checked, not only mistakes; true by default. */
   style?: boolean;
-  /** More files to leave out; what git ignores is never linted. */
+  /** More files to leave out, as in .gitignore; what git ignores is never linted. */
   ignore?: string[];
   /** What only this project needs. */
   overrides?: OxlintConfig["overrides"];

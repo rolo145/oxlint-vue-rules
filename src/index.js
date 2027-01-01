@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { keepContent } from "./fileLines.js";
 import { vueScriptPlugin } from "./unusedVars.js";
 import stylistic from "./vendor/stylistic.js";
 import { essentialRules, vueRules as allVueRules } from "./vendor/vue.js";
@@ -23,8 +24,8 @@ const { rules: layoutRules } = stylistic.configs.customize({
 });
 
 /** Rules about the lines of a whole file. oxlint sees only the script of a .vue file, so there they run in vueRules. */
-const FILE_LINES = ["eol-last", "no-mixed-spaces-and-tabs", "no-multiple-empty-lines", "no-tabs", "no-trailing-spaces"]
-  .map((name) => `@stylistic/${name}`);
+const FILE_LINE_RULES = ["eol-last", "no-mixed-spaces-and-tabs", "no-multiple-empty-lines", "no-tabs", "no-trailing-spaces"];
+const FILE_LINES = FILE_LINE_RULES.map((name) => `@stylistic/${name}`);
 
 const NO_JSX = Object.fromEntries(Object.entries(layoutRules).filter(([name]) => !name.startsWith("@stylistic/jsx-")));
 
@@ -66,7 +67,10 @@ const MISTAKES = Object.fromEntries(essentialRules
 
 const PLUGINS = {
   vue: { meta: { name: "vue", version }, rules: allVueRules },
-  "@stylistic": { meta: { name: "stylistic", version }, rules: stylistic.rules },
+  "@stylistic": {
+    meta: { name: "stylistic", version },
+    rules: { ...stylistic.rules, ...Object.fromEntries(FILE_LINE_RULES.map((name) => [name, keepContent(stylistic.rules[name])])) },
+  },
   script: vueScriptPlugin,
 };
 
@@ -82,7 +86,7 @@ const path = (specifier) => fileURLToPath(import.meta.resolve(specifier));
  * @param {object} [options]
  * @param {boolean} [options.tests] whether tests follow the assertion style; false by default
  * @param {boolean} [options.style] whether the code style is checked, not only mistakes; true by default
- * @param {string[]} [options.ignore] more files to leave out; what git ignores is never linted
+ * @param {string[]} [options.ignore] more files to leave out, as in .gitignore; what git ignores is never linted
  * @param {object[]} [options.overrides] what only this project needs, as oxlint overrides
  */
 export function lintConfig({ tests = false, style = true, ignore = [], overrides = [] } = {}) {

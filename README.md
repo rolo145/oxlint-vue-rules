@@ -174,7 +174,7 @@ All rules of [`eslint-plugin-vue`](https://eslint.vuejs.org/rules/) are in the p
 |---|---|---|
 | `style` | `true` | checks the code style of scripts |
 | `tests` | `false` | checks how tests assert: `.toBeTruthy()` instead of `.toBe(true)`, no `wrapper.html()` |
-| `ignore` | `[]` | more files to leave out, as globs |
+| `ignore` | `[]` | more files to leave out, written as in `.gitignore`: `legacy/`, `*.gen.vue`, `!legacy/keep.vue` |
 | `overrides` | `[]` | what only this project needs, as oxlint overrides |
 
 ## Good to know

@@ -86,6 +86,78 @@ describe("vueRules", () => {
     assert.deepEqual(names, ["2 second", "3 inner", "6 again", "9 count"]);
   });
 
+  const unusedIn = (code) => shared.lintText(code, "app/A.vue").filter(({ ruleId }) => ruleId === "script/no-unused-vars").map(({ message }) => message.split("'")[1]);
+
+  it("counts what the styles use in v-bind()", () => {
+    const script = "const color = \"red\";\nconst size = { a: 1 };\nconst gap = 2;\nconst edge = 3;\nconst gone = 4;";
+    const styles = "\n<style scoped>\np { color: v-bind(color); /* v-bind(gone) */ }\n</style>\n" +
+      "\n<style lang=\"scss\">\n// v-bind(gone)\np { b { width: v-bind(\"size.a\"); margin: calc(v-bind('gap') * 2); } }\n</style>\n" +
+      "\n<style lang=\"less\">\np { border-width: v-bind( edge ); }\n</style>\n";
+    assert.deepEqual(unusedIn(screen("  <p />", script) + styles), ["gone"]);
+    assert.deepEqual(unusedIn(`<script setup>\nconst color = "red";\n</script>\n\n<style>\np { color: v-bind(color); }\n</style>\n`), []);
+  });
+
+  it("still wants const for a variable only the styles use", () => {
+    const code = `${screen("  <p />", "let color = \"red\";")}\n<style>\np { color: v-bind(color); }\n</style>\n`;
+    assert.deepEqual(found(shared, "app/A.vue", code), ["2 prefer-const"]);
+  });
+
+  [
+    ["the key of a mapped type", "type A = { [K in \"a\" | \"b\"]: number };\nprovide(\"a\", {} as A);", []],
+    ["a class used outside itself", "class Foo {}\nprovide(\"a\", new Foo());", []],
+    ["a class expression with a name", "provide(\"a\", class Foo {});", []],
+    ["a class nobody uses", "class Foo {}", ["Foo"]],
+    ["a class only it uses", "class Foo {\n  copy() {\n    return new Foo();\n  }\n}", ["Foo"]],
+    ["a type parameter of a class", "class Foo<T> {}\nprovide(\"a\", new Foo());", ["T"]],
+    ["the type of this", "function f(this: Window) {}\nfunction g(this: Window, b: number) {}\nprovide(\"a\", [f, g]);", ["b"]],
+    ["a pattern that is not exported", "const { q, r: [z] } = foo();", ["q", "z"]],
+  ].forEach(([name, script, names]) => it(`reports ${names.join(" and ") || "nothing"} for ${name}`, () => {
+    assert.deepEqual(unusedIn(screen("  <p />", script)), names);
+  }));
+
+  it("takes every name of an exported pattern for used", () => {
+    const script = "export const { q, r: [z, ...rest], s: { t = 1 } } = foo();\nexport const a = 1, [b] = foo();\nexport function c() {\n  const { d } = foo();\n}\nexport class E {}";
+    assert.deepEqual(unusedIn(`<script lang="ts">\n${script}\n</script>\n`), ["d"]);
+  });
+
+  /** Spaces at the end, blank lines and tabs: all three kinds that the line rules report. */
+  const SPACES = "a  \n\n\n\n\tb \t\n  c";
+  [
+    ["<pre>", `  <pre>${SPACES}</pre>`],
+    ["an element inside <pre>", `  <pre><b>{{ a }}${SPACES}</b></pre>`],
+    ["<textarea>", `  <textarea>${SPACES}</textarea>`],
+    ["a template string in a directive", `  <p :title="\`${SPACES}\${a}${SPACES}\`" />`],
+    ["a template string in a mustache", `  <p>{{ f(\`${SPACES}\`) }}</p>`],
+    ["a block of the project's own", `  <p />\n</template>\n\n<docs>\n${SPACES}\n</docs>\n\n<template lang="x">`],
+  ].forEach(([name, template]) => it(`leaves the lines in ${name} as they are`, () => {
+    const code = screen(template);
+    assert.deepEqual(found(shared, "app/A.vue", code).filter((problem) => problem.includes("@stylistic")), []);
+    assert.ok(shared.fixText(code, "app/A.vue").includes(SPACES));
+  }));
+
+  it("keeps the line rules next to content that it leaves alone", () => {
+    const code = screen("  <pre  \n  >x  \n</pre>  \n\n\n\n  <p\n    :title=\"`x  \n${  \n\ta}` +  \n      a\"\n  >{{ a }}  \n  </p>").replace("</script>", "  \n</script>");
+    const layout = found(shared, "app/A.vue", code).filter((problem) => problem.includes("@stylistic"));
+    assert.deepEqual(layout, [
+      "3 @stylistic/no-trailing-spaces",
+      "7 @stylistic/no-trailing-spaces",
+      "9 @stylistic/no-trailing-spaces",
+      "11 @stylistic/no-multiple-empty-lines",
+      "15 @stylistic/no-trailing-spaces",
+      "16 @stylistic/no-tabs",
+      "16 @stylistic/no-trailing-spaces",
+      "18 @stylistic/no-trailing-spaces",
+    ]);
+    const fixed = shared.fixText(code, "app/A.vue");
+    assert.ok(fixed.includes(">x  \n</pre>\n"), fixed);
+    assert.ok(fixed.includes("`x  \n${\n"), fixed);
+  });
+
+  it("leaves a template string in the script as it is", () => {
+    const code = screen("  <p>{{ a }}</p>", "const a = `x  \n\n\n\ny`;");
+    assert.deepEqual(found(shared, "app/A.vue", code), []);
+  });
+
   it("wants const for a variable nobody writes to", () => {
     assert.deepEqual(found(shared, "app/A.vue", screen("  <p>{{ a }}</p>", "let a = 1;")), ["2 prefer-const"]);
   });
@@ -331,6 +403,43 @@ describe("vue-lint", () => {
     write("whole/a.ts", "export const a = 1;\n");
     assert.deepEqual(run("--fix", "whole"), { status: 0, output: "" });
     assert.equal(readFileSync(join(root, "whole/node_modules/x/a.ts"), "utf8"), "var a = 'x'\n");
+  });
+
+  const IGNORED = ["A.vue", "b.gen.vue", "legacy.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/b.gen.vue", "app/legacy/A.vue", "app/[id].vue"];
+  const ignoring = (folder, ignore) => {
+    write(`${folder}/oxlint.config.mjs`, `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig({ ignore: ${JSON.stringify(ignore)} });\n`);
+    IGNORED.forEach((file) => write(`${folder}/${file}`, screen("  <p></p>\n  {{ a }}", "const a = 'x';")));
+  };
+
+  // oxlint reports the quotes and the Vue rules the element, so every file must have both or neither.
+  [
+    [["legacy"], ["A.vue", "b.gen.vue", "legacy.vue", "app/A.vue", "app/b.gen.vue", "app/[id].vue"]],
+    [["legacy/"], ["A.vue", "b.gen.vue", "legacy.vue", "app/A.vue", "app/b.gen.vue", "app/[id].vue"]],
+    [["/legacy/**"], ["A.vue", "b.gen.vue", "legacy.vue", "app/A.vue", "app/b.gen.vue", "app/legacy/A.vue", "app/[id].vue"]],
+    [["app/legacy", "app/\\[id\\].vue"], ["A.vue", "b.gen.vue", "legacy.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/b.gen.vue"]],
+    [["*.gen.vue", "/A.vue", "{legacy,nope}/**/keep.vue"], ["legacy.vue", "legacy/A.vue", "app/A.vue", "app/legacy/A.vue", "app/[id].vue"]],
+    [["**", "!legacy/keep.vue", "!/app/", "# A.vue", "", "[", "app/?.vue"], ["legacy/keep.vue"]],
+    [["!legacy/keep.vue", "legacy/**", "app"], ["A.vue", "b.gen.vue", "legacy.vue"]],
+    [["*{,.gen}.vue"], ["A.vue", "legacy.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/legacy/A.vue", "app/[id].vue"]],
+    [["A.vue/", "[!].vue", "[!a-k]egacy.vue ", "app/[[]id[]].vue"], ["A.vue", "b.gen.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/b.gen.vue", "app/legacy/A.vue"]],
+  ].forEach(([ignore, checked], index) => it(`leaves out the same files as oxlint for ${JSON.stringify(ignore)}`, () => {
+    const folder = `ignored-${index}`;
+    ignoring(folder, ignore);
+    for (const paths of [[], IGNORED]) {
+      const { output } = runIn(folder, ...paths);
+      const filesWith = (rule) => output.split("\n").filter((line) => line.includes(rule)).map((line) => line.split(":")[0]).sort();
+      assert.deepEqual(filesWith("quotes"), checked.toSorted(), "oxlint");
+      assert.deepEqual(filesWith("vue/html-self-closing"), checked.toSorted(), "the Vue rules");
+    }
+  }));
+
+  it("does not fix a file that the project ignores", () => {
+    ignoring("ignored-fix", ["legacy", "!legacy/keep.vue"]);
+    const text = (file) => readFileSync(join(root, "ignored-fix", file), "utf8");
+    const before = text("legacy/A.vue");
+    assert.deepEqual(runIn("ignored-fix", "--fix", ".", "legacy/A.vue"), { status: 0, output: "" });
+    assert.equal(text("legacy/A.vue"), before);
+    assert.notEqual(text("legacy/keep.vue"), before);
   });
 
   it("checks a project without Vue, with its config in oxlint.config.mjs", () => {

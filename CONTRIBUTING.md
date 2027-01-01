@@ -6,7 +6,8 @@
 | `src/design.js` | the rules for [design studios](docs/design-studios.md) |
 | `src/plugin.js`, `src/testStyle.js`, `src/unusedVars.js` | rules written here |
 | `src/cli.js` | the `vue-lint` command |
-| `src/vueLinter.js`, `src/worker.js` | finds `.vue` files, remembers the clean ones, checks many at once |
+| `src/fileLines.js` | keeps the rules about lines away from content, such as `<pre>` |
+| `src/vueLinter.js`, `src/ignored.js`, `src/worker.js` | finds `.vue` files, remembers the clean ones, checks many at once |
 | `src/engine/` | runs ESLint rules on `.vue` files without ESLint |
 | `src/vendor/` | bundled open-source code, generated |
 

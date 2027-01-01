@@ -1,9 +1,9 @@
 import { createRequire } from "node:module";
 
 /**
- * Unused variables of a .vue script. oxlint does not report them in .vue files at all, because the template may use
- * what is at the top and oxlint does not read it. Follows typescript-eslint's no-unused-vars: parameters count only
- * after the last used one.
+ * Unused variables of a .vue script. oxlint does not report them in .vue files at all, because the template and the
+ * styles may use what is at the top and oxlint does not read them. Follows typescript-eslint's no-unused-vars:
+ * parameters count only after the last used one.
  */
 
 const { version } = createRequire(import.meta.url)("../package.json");
@@ -11,7 +11,8 @@ const { version } = createRequire(import.meta.url)("../package.json");
 const pascal = (name) => name.replace(/(?:^|-)(\w)/g, (_all, letter) => letter.toUpperCase());
 const camel = (name) => name.replace(/-(\w)/g, (_all, letter) => letter.toUpperCase());
 
-function templateNames(templateBody) {
+/** Names the template uses, and the styles in `v-bind()`. */
+function namesOutsideScript({ templateBody }, document) {
   const names = new Set();
   const visit = (node) => {
     if (node.type === "VElement") {
@@ -37,6 +38,7 @@ function templateNames(templateBody) {
   if (templateBody) {
     visit(templateBody);
   }
+  document?.children.filter(({ name }) => name === "style").forEach((style) => style.children.forEach(visit));
   return names;
 }
 
@@ -71,18 +73,22 @@ function isUsed(variable) {
     !bodies.some((body) => isWithin(reference.identifier, body)) && !onlyChanges(reference, variable));
 }
 
-/** Scopes whose names describe something instead of holding a value: `(name: string) => void`, enum members. */
-const DESCRIBING = new Set(["function-type", "function-expression-name", "tsEnum", "tsModule", "global"]);
+/** Scopes whose names describe something instead of holding a value: `(name: string) => void`, `[K in Keys]`, enum members. */
+const DESCRIBING = new Set(["function-type", "function-expression-name", "mappedType", "tsEnum", "tsModule", "global"]);
 
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 
-function isExported(variable) {
-  return variable.identifiers.some(({ parent }) => /^Export/.test(parent?.parent?.type ?? "") || /^Export/.test(parent?.parent?.parent?.type ?? ""));
+/** Also for a name deep in a pattern: `export const { a: [b] } = c()`. */
+function isExported({ defs }) {
+  return defs.some(({ node }) => /^Export/.test((node.type === "VariableDeclarator" ? node.parent : node).parent?.type ?? ""));
 }
 
-/** Whether a parameter is left alone: a setter's, a signature without a body, or one before a used parameter. */
+/** A class has its name a second time in its own scope, for the code inside. What uses the class is counted outside. */
+const isOwnName = ({ identifiers }, { type, block }) => type === "class" && identifiers[0] === block.id;
+
+/** Whether a parameter is left alone: `this`, a setter's, a signature without a body, or one before a used parameter. */
 function isKeptParameter({ name, node }, scope) {
-  if (!FUNCTIONS.has(node.type) || name.parent.type === "TSParameterProperty" || node.parent.kind === "set") {
+  if (name.name === "this" || !FUNCTIONS.has(node.type) || name.parent.type === "TSParameterProperty" || node.parent.kind === "set") {
     return true;
   }
   if (name.parent !== node) {
@@ -107,18 +113,18 @@ const noUnusedVars = {
   create: (context) => ({
     Program(program) {
       const ignoredArgument = new RegExp(context.options[0]?.argsIgnorePattern ?? "$^", "u");
-      const { scopeManager } = context.sourceCode;
-      const usedInTemplate = templateNames(program.templateBody);
+      const { scopeManager, parserServices } = context.sourceCode;
+      const usedOutside = namesOutsideScript(program, parserServices.getDocumentFragment?.());
 
       const isFine = (variable, scope) => {
         const [definition] = variable.defs;
-        if (!definition || isUsed(variable)) {
+        if (!definition || isOwnName(variable, scope) || isUsed(variable)) {
           return true;
         }
         if (definition.type === "Parameter") {
           return ignoredArgument.test(variable.name) || isKeptParameter(definition, scope);
         }
-        return scope.type === "module" && (isExported(variable) || usedInTemplate.has(variable.name));
+        return scope.type === "module" && (isExported(variable) || usedOutside.has(variable.name));
       };
 
       for (const scope of allScopes(scopeManager.globalScope).filter(({ type }) => !DESCRIBING.has(type))) {
