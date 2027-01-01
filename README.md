@@ -187,6 +187,9 @@ All rules of [`eslint-plugin-vue`](https://eslint.vuejs.org/rules/) are in the p
 - **Cache:** `.vue` files without a problem are remembered in `node_modules/.cache/vue-lint` and checked again when they
   or the rules change. `--no-cache` checks everything.
 - **Links:** `--fix` does not write through symbolic links, which may lead out of the project. Name the real file.
+- **Encoding:** `.vue` files have to be in UTF-8. Others are reported and never written.
+- **Git:** `--fix` stops when git fails in a repository, for example in a container where the folder belongs to another
+  user, because it could not tell which files git ignores.
 - **The config is code:** `vue-lint` runs `oxlint.config.ts`, so do not use it on a project you do not trust.
 - **Nuxt 3:** pages and layouts need one root element, but this is checked only in `app/pages` and `app/layouts`. With
   `pages/` in the project's folder, add

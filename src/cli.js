@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { findLinks, findVueFiles, isInside, leadsThroughLink, lintVueFiles } from "./vueLinter.js";
+import { asInProject, findLinks, findVueFiles, GitError, isInside, leadsThroughLink, lintVueFiles, withSlashes } from "./vueLinter.js";
 
 /**
  * vue-lint [--fix] [paths...]: oxlint for scripts and the Vue rules for templates, reported together.
@@ -52,31 +52,38 @@ if (values.version) {
 
 const MAX_FIX_PASSES = 10;
 const cwd = process.cwd();
-const paths = positionals.length ? positionals : ["."];
 const configFile = ["oxlint.config.ts", "oxlint.config.js", "oxlint.config.mjs"].map((name) => join(cwd, name)).find((file) => existsSync(file));
 if (!configFile) {
   console.error("vue-lint: no oxlint.config.ts in this folder.");
   process.exit(2);
 }
-const missing = paths.filter((path) => !existsSync(resolve(cwd, path)));
+const missing = (positionals.length ? positionals : ["."]).filter((path) => !existsSync(resolve(cwd, path)));
 if (missing.length) {
-  console.error(`vue-lint: not found: ${missing.join(", ")}`);
-  process.exit(2);
+  stop(`not found: ${missing.join(", ")}`);
 }
+const paths = positionals.length ? positionals.map((path) => asInProject(path, cwd)) : ["."];
 
 /** Paths as the output shows them, the same on every system. */
-const nameOf = (file) => relative(cwd, file).replaceAll("\\", "/");
+const nameOf = (file) => withSlashes(relative(cwd, file));
 
 /** A path as an ignore pattern that matches only this path. */
 const asPattern = (file) => `/${nameOf(file).replace(/[\\*?[\]{}!# ]/g, "\\$&")}`;
 
-/** Names in the checked code may hold codes that control the terminal: shows them as text. Colors stay. */
+/** Whether a terminal code only changes colors or weight, and does not hide the text (8). */
+const isColor = (code) => code[0] === "\u001B" && !code.replaceAll(/[34]8;(?:5;\d+|2;\d+;\d+;\d+)/g, "0").slice(2, -1).split(";").some((part) => Number(part) === 8);
+
+/**
+ * Names in the checked code may hold codes that control the terminal, hide text or turn its direction: shows them as
+ * text. Colors stay.
+ */
 function printable(text) {
-  return text.replace(/\p{Cc}(?:\[[\d;]*m)?/gu, (found) => {
-    if (found === "\n" || found === "\t" || (found.length > 1 && found[0] === "\u001B")) {
+  return text.replace(/[\p{Cc}\p{Cf}](?<color>\[[\d;]*m)?/gu, (found, color) => {
+    if (found === "\n" || found === "\t" || (color && isColor(found))) {
       return found;
     }
-    return `\\x${found.charCodeAt(0).toString(16).padStart(2, "0")}${found.slice(1)}`;
+    const [first] = found;
+    const code = first.codePointAt(0).toString(16);
+    return `${code.length < 3 ? `\\x${code.padStart(2, "0")}` : `\\u{${code}}`}${found.slice(first.length)}`;
   });
 }
 
@@ -108,8 +115,20 @@ function runOxlint(links) {
 
 /** A mistake in the project's config is the user's to fix: named in one line, without a stack. */
 function stop(message) {
-  console.error(`vue-lint: ${message}`);
+  console.error(`vue-lint: ${printable(message).replaceAll("\n", " ")}`);
   process.exit(2);
+}
+
+/** The .vue files, or the end with git's reason when they cannot be told from the ignored ones. */
+function vueFilesOf(ignorePatterns) {
+  try {
+    return findVueFiles(paths, cwd, ignorePatterns, { fix: values.fix });
+  } catch (error) {
+    if (error instanceof GitError) {
+      stop(error.message);
+    }
+    throw error;
+  }
 }
 
 async function runVue() {
@@ -120,7 +139,7 @@ async function runVue() {
   if (!config) {
     stop(`${relative(cwd, configFile)} has no default export. It should end with: export default lintConfig();`);
   }
-  return lintVueFiles(findVueFiles(paths, cwd, config.ignorePatterns), vue ?? vueRules(), {
+  return lintVueFiles(vueFilesOf(config.ignorePatterns), vue ?? vueRules(), {
     cwd,
     fix: values.fix,
     configFile,
@@ -140,6 +159,11 @@ async function fixScripts() {
   if (outside.length) {
     stop(`--fix does not write through symbolic links, and this one is outside the project: ${outside[0]}. Run vue-lint in its own folder.`);
   }
+  // An ignore pattern cannot name these exactly, so oxlint would write through them.
+  const odd = links.find((link) => /\\|\s(?:\/|$)/.test(nameOf(link).replaceAll(/ (?=\/|$)/g, "_")));
+  if (odd) {
+    stop(`--fix does not write through symbolic links, and the name of this one cannot be left out: ${nameOf(odd)}. Rename or remove it.`);
+  }
   let last = await runOxlint(links);
   for (let pass = 1; pass < MAX_FIX_PASSES && last.code === 1; pass++) {
     const next = await runOxlint(links);
@@ -152,6 +176,8 @@ async function fixScripts() {
 
 // Both write into the same .vue files when they fix, so the fixes come first, one after the other.
 if (values.fix) {
+  // Stops before anything is written when git does not say what it ignores.
+  vueFilesOf([]);
   await fixScripts();
 }
 const [scripts, templates] = values.fix ?

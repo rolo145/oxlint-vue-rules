@@ -47,6 +47,27 @@ export { visitorKeys } from "@typescript-eslint/visitor-keys";
   "virtual:stylistic": "export { default } from \"@stylistic/eslint-plugin\";\n",
 };
 
+/**
+ * Places that look for a package in the folder the command runs in: what a project happens to have installed would change
+ * the results, and its code would run. They get the bundled copies instead.
+ */
+const FROM_PROJECT = [
+  ["eslint-plugin-vue/dist/utils/index.js", "node_module.default.createRequire(`${process.cwd()}/__placeholder__.js`)(stylisticPluginName)", "require(\"@stylistic/eslint-plugin\").default"],
+  ["eslint-plugin-vue/dist/utils/index.js", "node_module.default.createRequire(require.resolve(\"eslint\"))(\"eslint-scope\")", "require(\"eslint-scope\")"],
+  ["vue-eslint-parser/dist/index.cjs", "(0, module$1.createRequire)(path.default.join(cwd, \"__placeholder__.js\"))(\"eslint-scope\")", "eslint_scope"],
+  ["vue-eslint-parser/dist/index.cjs", "(0, module$1.createRequire)((0, module$1.createRequire)(path.default.join(cwd, \"__placeholder__.js\")).resolve(\"eslint/package.json\"))(\"eslint-scope\")", "eslint_scope"],
+  ["vue-eslint-parser/dist/index.cjs", "(0, module$1.createRequire)(path.default.join(cwd, \"__placeholder__.js\"))(\"espree\")", "espree"],
+];
+
+function withoutProject(code, id) {
+  return FROM_PROJECT.filter(([file]) => id.replaceAll("\\", "/").endsWith(file)).reduce((text, [file, from, to]) => {
+    if (text.split(from).length !== 2) {
+      throw new Error(`${file} no longer has ${from}`);
+    }
+    return text.replace(from, () => to);
+  }, code);
+}
+
 const withoutEslint = {
   name: "without-eslint",
   resolveId(id, importer) {
@@ -59,10 +80,11 @@ const withoutEslint = {
     }
     return id.startsWith("virtual:") ? { id: `\0${id}`, moduleSideEffects: false } : null;
   },
-  /** @stylistic loads two packages through createRequire, which a bundler does not follow. */
+  /** Two changes of sources. @stylistic loads two packages through createRequire, which a bundler does not follow. */
   transform(code, id) {
     if (!id.includes("@stylistic/eslint-plugin")) {
-      return null;
+      const changed = withoutProject(code, id);
+      return changed === code ? null : { code: changed };
     }
     const imports = [];
     const replaced = code.replace(/\b(?:__)?require\("(@[^"]+)"\)/g, (_all, name) => {
@@ -93,11 +115,15 @@ for (const name of ["vue", "stylistic"]) {
 }
 
 // What is still loaded from outside must come with Node, or be asked for only by code this package does not reach.
+const PLACEHOLDER = "__placeholder__";
 const OPTIONAL = ["supports-color", "typescript"];
 for (const name of ["vue", "stylistic"]) {
   const code = readFileSync(join(vendor, `${name}.js`), "utf8");
   const outside = [...code.matchAll(/(?:\bfrom |[rR]equire\w*\()["']([^."'][^"']*)["']/g)].map((match) => match[1])
     .filter((id) => !isBuiltin(id) && !OPTIONAL.includes(id) && code.includes(`__require("${id}")`));
+  if (code.includes(PLACEHOLDER)) {
+    throw new Error(`src/vendor/${name}.js looks for packages in the project: see FROM_PROJECT`);
+  }
   if (outside.length) {
     throw new Error(`src/vendor/${name}.js needs packages a project does not have: ${[...new Set(outside)].join(", ")}`);
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -556,6 +556,80 @@ describe("vue-lint", () => {
     assert.equal(readFileSync(join(root, "beside/own.ts"), "utf8"), script);
     assert.equal(readFileSync(join(root, "nested-target/a.ts"), "utf8"), script);
     assert.equal(readFileSync(join(root, "nested-target/A.vue"), "utf8"), screen("  <p></p>\n  {{ a }}"));
+  });
+
+  const withConfig = (folder) => write(`${folder}/oxlint.config.mjs`, `import { lintConfig } from ${JSON.stringify(sourceUrl("index.js"))};\n\nexport default lintConfig();\n`);
+  const textOf = (file) => readFileSync(join(root, file), "utf8");
+  const BROKEN = screen("  <p></p>\n  {{ a }}");
+
+  it("never writes a file in another encoding", () => {
+    withConfig("latin");
+    const latin = Buffer.from(BROKEN.replace("</p>", "caf\u00e9</p>\n  <p></p>"), "latin1");
+    writeFileSync(join(root, "latin/A.vue"), latin);
+
+    const { status, output } = runIn("latin", "--fix");
+    assert.equal(status, 1);
+    assert.match(output, /A\.vue.*(?:UTF-8|utf-8)/);
+    assert.ok(readFileSync(join(root, "latin/A.vue")).equals(latin));
+  });
+
+  it("stops before a link whose name cannot be left out", { skip: process.platform === "win32" }, () => {
+    for (const [index, name] of ["a\\b", "tab\t", "line\n", "space\u00a0"].entries()) {
+      withConfig(`odd-${index}`);
+      write(`odd-${index}-target/x.ts`, "export const a = 'x';\n");
+      symlinkSync(join(root, `odd-${index}-target`), join(root, `odd-${index}`, name));
+      assert.equal(runIn(`odd-${index}`, "--fix").status, 2, JSON.stringify(name));
+      assert.equal(textOf(`odd-${index}-target/x.ts`), "export const a = 'x';\n");
+    }
+  });
+
+  it("recognizes a link also when the project is named another way", { skip: process.platform === "win32" }, () => {
+    withConfig("named");
+    write("named-target/x.ts", "export const a = 'x';\n");
+    write("named/src/own.ts", "export const a = 'x';\n");
+    symlinkSync(join(root, "named-target"), join(root, "named/src/link"));
+    symlinkSync(join(root, "named"), join(root, "named-too"));
+
+    runIn("named", "--fix", join(root, "named-too/src/link/x.ts"), join(root, "named-too/src"));
+    assert.equal(textOf("named-target/x.ts"), "export const a = 'x';\n");
+    assert.equal(textOf("named/src/own.ts"), "export const a = \"x\";\n");
+  });
+
+  it("fixes nothing when git cannot say what it ignores", () => {
+    withConfig("damaged");
+    write("damaged/gen/A.vue", BROKEN);
+    write("damaged/own.ts", "export const a = 'x';\n");
+    write("damaged/.git/HEAD", "nothing\n");
+
+    const { status, output } = runIn("damaged", "--fix");
+    assert.equal(status, 2);
+    assert.match(output, /git failed: .+/);
+    assert.equal(textOf("damaged/gen/A.vue"), BROKEN);
+    assert.equal(textOf("damaged/own.ts"), "export const a = 'x';\n");
+    assert.equal(runIn("damaged").status, 1);
+  });
+
+  it("does without a cache it cannot write or read", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    withConfig("read-only");
+    write("read-only/A.vue", BROKEN);
+    mkdirSync(join(root, "read-only/node_modules"));
+    chmodSync(join(root, "read-only/node_modules"), 0o555);
+    assert.match(runIn("read-only").output, /html-self-closing/);
+    chmodSync(join(root, "read-only/node_modules"), 0o755);
+
+    runIn("read-only");
+    const cache = join(root, "read-only/node_modules/.cache/vue-lint/clean.json");
+    writeFileSync(cache, JSON.stringify({ ...JSON.parse(readFileSync(cache, "utf8")), clean: null }));
+    assert.match(runIn("read-only").output, /html-self-closing/);
+  });
+
+  it("shows codes that hide or turn text in names", { skip: process.platform === "win32" }, () => {
+    withConfig("hidden");
+    write("hidden/\u001B[8mA\u202E.vue", BROKEN);
+
+    const { output } = runIn("hidden");
+    assert.ok(output.includes("\\x1b[8mA\\u{202e}.vue"), JSON.stringify(output));
+    assert.ok(!output.includes("\u001B[8m"));
   });
 
   it("writes the same for a person, in CI and for an AI agent", () => {

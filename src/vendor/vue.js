@@ -13652,7 +13652,9 @@ var LINE_BREAK, SourceCode, init_sourceCode = __esmMin((() => {
 	debug = __toESM(debug);
 	let eslint_scope = require_eslint_scope();
 	eslint_scope = __toESM(eslint_scope);
-	let semver = require_semver(), module$1 = __require("module"), espree = require_espree();
+	let semver = require_semver();
+	__require("module");
+	let espree = require_espree();
 	espree = __toESM(espree);
 	let events = __require("events");
 	events = __toESM(events);
@@ -13905,16 +13907,14 @@ var LINE_BREAK, SourceCode, init_sourceCode = __esmMin((() => {
 	}
 	function getEslintScopeFromUser() {
 		try {
-			let cwd = process.cwd();
-			return (0, module$1.createRequire)(path.default.join(cwd, "__placeholder__.js"))("eslint-scope");
+			return process.cwd(), eslint_scope;
 		} catch {
 			return eslint_scope;
 		}
 	}
 	function getEslintScopeFromESLint() {
 		try {
-			let cwd = process.cwd();
-			return (0, module$1.createRequire)((0, module$1.createRequire)(path.default.join(cwd, "__placeholder__.js")).resolve("eslint/package.json"))("eslint-scope");
+			return process.cwd(), eslint_scope;
 		} catch {
 			return eslint_scope;
 		}
@@ -13928,8 +13928,7 @@ var LINE_BREAK, SourceCode, init_sourceCode = __esmMin((() => {
 	}
 	function getEspreeFromUser() {
 		try {
-			let cwd = process.cwd();
-			return (0, module$1.createRequire)(path.default.join(cwd, "__placeholder__.js"))("espree");
+			return process.cwd(), espree;
 		} catch {
 			return espree;
 		}
@@ -34800,7 +34799,7 @@ var require_eslint_visitor_keys = __commonJSMin(((exports) => {
 		];
 		preferModule && stylisticPluginNames.unshift(preferModule);
 		for (let stylisticPluginName of stylisticPluginNames) try {
-			let rule = node_module.default.createRequire(`${process.cwd()}/__placeholder__.js`)(stylisticPluginName)?.rules?.[name];
+			let rule = __require("./stylistic.js").default?.rules?.[name];
 			return preferModule || stylisticRuleMap.set(name, rule), rule;
 		} catch {}
 		return null;
@@ -34853,7 +34852,7 @@ var require_eslint_visitor_keys = __commonJSMin(((exports) => {
 			if (cache) return cache;
 			let programNode = eslintSourceCode.ast, parserOptions = context.languageOptions?.parserOptions ?? context.parserOptions ?? {}, ecmaFeatures = parserOptions.ecmaFeatures || {}, ecmaVersion = context.languageOptions?.ecmaVersion ?? parserOptions.ecmaVersion ?? 2020, sourceType = programNode.sourceType;
 			try {
-				let eslintScope = node_module.default.createRequire(__require.resolve("eslint"))("eslint-scope"), scopeProgram = newProxy(programNode, { body: [newProxy(exprContainer, { type: "ExpressionStatement" })] }), scope = eslintScope.analyze(scopeProgram, {
+				let eslintScope = require_eslint_scope(), scopeProgram = newProxy(programNode, { body: [newProxy(exprContainer, { type: "ExpressionStatement" })] }), scope = eslintScope.analyze(scopeProgram, {
 					ignoreEval: !0,
 					nodejsScope: !1,
 					impliedStrict: ecmaFeatures.impliedStrict,
