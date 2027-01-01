@@ -6,6 +6,7 @@ import { applyFixes, fixer, mergeFixes } from "./fixes.js";
 import { addGlobals } from "./globals.js";
 import { Listeners } from "./listeners.js";
 import { SourceCode } from "./sourceCode.js";
+import { addTemplateWrites } from "./templateWrites.js";
 
 /** Runs rules written for ESLint on .vue files, without ESLint. */
 
@@ -95,6 +96,7 @@ export class RuleRunner {
     try {
       const { ast, services, scopeManager, visitorKeys } = vueParser.parseForESLint(text, parserOptions);
       addGlobals(scopeManager);
+      addTemplateWrites(scopeManager, ast.templateBody);
       sourceCode = new SourceCode({ text, ast, parserServices: services, scopeManager, visitorKeys });
     } catch (error) {
       const message = error.message.replace(/\s*\(\d+:\d+\)$/, "");
