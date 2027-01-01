@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { globSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -66,9 +66,33 @@ const hash = (text) => createHash("sha1").update(text).digest("base64");
 function readCache(file, key) {
   try {
     const cache = JSON.parse(readFileSync(file, "utf8"));
-    return cache.key === key ? cache.clean : {};
+    return cache.key === key && typeof cache.clean === "object" && cache.clean ? cache.clean : {};
   } catch {
     return {};
+  }
+}
+
+/** The cache only saves time: a folder that cannot be written to, such as in a container, is no reason to fail. */
+function writeCache(file, cache) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    if (!isLink(file)) {
+      writeFileSync(file, JSON.stringify(cache));
+    }
+  } catch {
+    // The next run checks everything again.
+  }
+}
+
+/** A path with forward slashes. Only on Windows is a backslash a separator; elsewhere it is a part of a name. */
+export const withSlashes = (path) => sep === "\\" ? path.replaceAll("\\", "/") : path;
+
+/** What is there, or undefined when nothing is, also for a link that leads nowhere or in a circle. */
+function statOf(file) {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
   }
 }
 
@@ -77,6 +101,26 @@ const isLink = (file) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicL
 export function isInside(file, folder) {
   const path = relative(folder, file);
   return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+/**
+ * The path as it is under the project's folder, when it names that folder another way: /tmp is a link to /private/tmp on
+ * a Mac. Links inside the project are left in it, so that they can still be recognized.
+ */
+export function asInProject(path, cwd) {
+  const absolute = resolve(cwd, path);
+  if (isInside(absolute, cwd)) {
+    return path;
+  }
+  const project = realpathSync.native(cwd);
+  for (let folder = absolute; ; folder = dirname(folder)) {
+    if (statOf(folder)?.isDirectory() && realpathSync.native(folder) === project) {
+      return join(cwd, relative(folder, absolute));
+    }
+    if (folder === dirname(folder)) {
+      return path;
+    }
+  }
 }
 
 /** Whether the file, or a folder of the project it is in, is a symbolic link. */
@@ -94,7 +138,8 @@ function linksIn(folder) {
   }
   return entries.flatMap((entry) => {
     const path = join(folder, entry.name);
-    if (entry.isSymbolicLink()) {
+    // A name that is not in UTF-8 cannot be opened by this path, so what is inside stays unknown: as good as a link.
+    if (entry.isSymbolicLink() || entry.name.includes("\uFFFD")) {
       return [path];
     }
     return entry.isDirectory() && entry.name !== "node_modules" && entry.name !== ".git" ? linksIn(path) : [];
@@ -110,38 +155,67 @@ export function findLinks(paths, cwd) {
     if (leadsThroughLink(path, cwd)) {
       return [path];
     }
-    return statSync(path, { throwIfNoEntry: false })?.isDirectory() ? linksIn(path) : [];
+    return statOf(path)?.isDirectory() ? linksIn(path) : [];
   });
   return [...new Set(found)];
 }
 
-/** The .vue files under the paths, without what git ignores and what the config's ignorePatterns leave out. */
-export function findVueFiles(paths, cwd, ignorePatterns = []) {
+const isInRepository = (folder) => existsSync(join(folder, ".git")) || (folder !== dirname(folder) && isInRepository(dirname(folder)));
+
+/** Names the reason when git fails where --fix has to know what git ignores. */
+export class GitError extends Error {}
+
+/**
+ * The .vue files under the paths, without what git ignores and what the config's ignorePatterns leave out.
+ * @param {object} [options]
+ * @param {boolean} [options.fix] whether the files will be written: then not knowing what git ignores is an error
+ */
+export function findVueFiles(paths, cwd, ignorePatterns = [], { fix = false } = {}) {
   const isIgnored = ignoredBy(ignorePatterns);
   const found = paths.flatMap((path) => {
     const absolute = resolve(cwd, path);
-    if (statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
+    if (statOf(absolute)?.isFile()) {
       return absolute.endsWith(".vue") ? [absolute] : [];
     }
     try {
-      return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.vue"], {
-        cwd: absolute, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28,
+      return execFileSync("git", ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.vue"], {
+        cwd: absolute, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28,
       }).split("\0").filter(Boolean).map((file) => resolve(absolute, file));
-    } catch {
+    } catch (error) {
+      if (fix && isInRepository(realpathSync(absolute))) {
+        const reason = String(error.stderr || error.message).split("\n")[0].replace(/^fatal: /, "");
+        throw new GitError(`--fix needs git to know which files to leave out, and git failed: ${reason}`);
+      }
       return globSync("**/*.vue", { cwd: absolute, exclude: UNTRACKED }).map((file) => resolve(absolute, file));
     }
   });
   return [...new Set(found)]
-    .filter((file) => !isIgnored(relative(cwd, file).replaceAll("\\", "/")))
-    .filter((file) => statSync(file, { throwIfNoEntry: false }))
+    .filter((file) => !isIgnored(withSlashes(relative(cwd, file))))
+    .filter((file) => statOf(file)?.isFile())
     .sort();
+}
+
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** The text of a file, or undefined when it is in another encoding: writing it back would destroy its letters. */
+function readText(file) {
+  const bytes = readFileSync(file);
+  try {
+    return UTF8.decode(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Checks the files one after another, in this thread or in a worker. */
 export function checkFiles(files, rules, { cwd, fix }) {
   const linter = createVueLinter(rules, cwd);
   return files.map((file) => {
-    let code = readFileSync(file, "utf8");
+    let code = readText(file);
+    if (code === undefined) {
+      const message = "Parsing error: the file is not in UTF-8, so it was not checked";
+      return { file, problems: [{ line: 1, column: 1, ruleId: null, severity: 2, message }], hash: "" };
+    }
     if (fix && !leadsThroughLink(file, cwd)) {
       const fixed = linter.fixText(code, file);
       if (fixed !== code) {
@@ -188,7 +262,7 @@ export async function lintVueFiles(files, rules, { cwd = process.cwd(), fix = fa
   const cacheFile = hasUnversionedPlugin(rules) ? undefined : wantedCache;
   const key = cacheFile && rulesKey(rules);
   const clean = cacheFile ? readCache(cacheFile, key) : {};
-  const nameOf = (file) => relative(cwd, file).replaceAll("\\", "/");
+  const nameOf = (file) => withSlashes(relative(cwd, file));
 
   const changed = files.filter((file) => !clean[nameOf(file)] || clean[nameOf(file)] !== hash(readFileSync(file, "utf8")));
   const results = await checkInParallel(changed, rules, { cwd, fix, configFile });
@@ -197,8 +271,7 @@ export async function lintVueFiles(files, rules, { cwd = process.cwd(), fix = fa
     results.forEach(({ file, problems, hash: content }) => {
       clean[nameOf(file)] = problems.length ? undefined : content;
     });
-    mkdirSync(dirname(cacheFile), { recursive: true });
-    writeFileSync(cacheFile, JSON.stringify({ key, clean }));
+    writeCache(cacheFile, { key, clean });
   }
   return results.filter(({ problems }) => problems.length)
     .map(({ file, problems }) => ({ file, problems }))

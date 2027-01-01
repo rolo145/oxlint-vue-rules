@@ -17,6 +17,23 @@ describe("the engine", () => {
     names.forEach((name) => assert.equal(typeof vueRules[name].create, "function", name));
   });
 
+  it("has everything the rules extend, whatever the project has installed", () => {
+    const code = "<template>\n  <p :a=\"{ b : [ 1,2 ] }\" />\n</template>\n";
+    const failed = Object.keys(vueRules).filter((name) => {
+      const runner = new RuleRunner([{ plugins, rules: { [`vue/${name}`]: "error" } }], "/project");
+      try {
+        return runner.lint(code, "A.vue").some(({ message }) => message.startsWith("Failed to extend"));
+      } catch {
+        // Some rules do nothing without options, and say so.
+        return false;
+      }
+    });
+    assert.deepEqual(failed, []);
+
+    const spacing = new RuleRunner([{ plugins, rules: { "vue/comma-spacing": "error", "vue/key-spacing": "error" } }], "/project").lint(code, "A.vue");
+    assert.deepEqual(spacing.map(({ ruleId }) => ruleId).sort(), ["vue/comma-spacing", "vue/key-spacing"]);
+  });
+
   it("keeps the options of an earlier entry when a later one only turns the rule on", () => {
     const own = [{ plugins, rules: { "vue/html-indent": ["warn", 4] } }, { rules: { "vue/html-indent": "error" } }];
     const [problem, ...others] = new RuleRunner(own, "/project").lint("<template>\n  <p />\n</template>\n", "A.vue");
