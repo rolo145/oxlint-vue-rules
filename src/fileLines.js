@@ -1,6 +1,6 @@
 /**
  * Spaces, tabs and blank lines that are content, not layout: in `<pre>` and `<textarea>` the page shows them, and in a
- * template string they are a part of its value. ESLint's line rules know only the strings in the script.
+ * template string they are a part of its value. ESLint's line rules do not look into the template.
  */
 
 const SHOWN_AS_WRITTEN = new Set(["pre", "textarea"]);

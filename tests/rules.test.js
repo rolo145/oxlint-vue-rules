@@ -420,6 +420,8 @@ describe("vue-lint", () => {
     [["*.gen.vue", "/A.vue", "{legacy,nope}/**/keep.vue"], ["legacy.vue", "legacy/A.vue", "app/A.vue", "app/legacy/A.vue", "app/[id].vue"]],
     [["**", "!legacy/keep.vue", "!/app/", "# A.vue", "", "[", "app/?.vue"], ["legacy/keep.vue"]],
     [["!legacy/keep.vue", "legacy/**", "app"], ["A.vue", "b.gen.vue", "legacy.vue"]],
+    [["*{,.gen}.vue"], ["A.vue", "legacy.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/legacy/A.vue", "app/[id].vue"]],
+    [["A.vue/", "[!].vue", "[!a-k]egacy.vue ", "app/[[]id[]].vue"], ["A.vue", "b.gen.vue", "legacy/A.vue", "legacy/keep.vue", "legacy/deep/keep.vue", "app/A.vue", "app/b.gen.vue", "app/legacy/A.vue"]],
   ].forEach(([ignore, checked], index) => it(`leaves out the same files as oxlint for ${JSON.stringify(ignore)}`, () => {
     const folder = `ignored-${index}`;
     ignoring(folder, ignore);
