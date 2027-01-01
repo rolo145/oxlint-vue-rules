@@ -574,7 +574,7 @@ describe("vue-lint", () => {
   });
 
   it("stops before a link whose name cannot be left out", { skip: process.platform === "win32" }, () => {
-    for (const [index, name] of ["a\\b", "tab\t", "line\n", "space\u00a0"].entries()) {
+    for (const [index, name] of ["a\\b", "tab\t", "line\n", "space\u00a0", "not-utf8-\uFFFD"].entries()) {
       withConfig(`odd-${index}`);
       write(`odd-${index}-target/x.ts`, "export const a = 'x';\n");
       symlinkSync(join(root, `odd-${index}-target`), join(root, `odd-${index}`, name));
@@ -630,6 +630,13 @@ describe("vue-lint", () => {
     const { output } = runIn("hidden");
     assert.ok(output.includes("\\x1b[8mA\\u{202e}.vue"), JSON.stringify(output));
     assert.ok(!output.includes("\u001B[8m"));
+
+    // Each ends with hidden text, written so that it looks like a color.
+    for (const [index, code] of ["138;5;8", "38;5;1;8", "0;08", "48;2;1;1;1;8"].entries()) {
+      withConfig(`hidden-${index}`);
+      write(`hidden-${index}/\u001B[${code}mA.vue`, BROKEN);
+      assert.ok(!runIn(`hidden-${index}`).output.includes("\u001B"), code);
+    }
   });
 
   it("writes the same for a person, in CI and for an AI agent", () => {

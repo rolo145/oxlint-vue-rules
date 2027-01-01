@@ -138,7 +138,8 @@ function linksIn(folder) {
   }
   return entries.flatMap((entry) => {
     const path = join(folder, entry.name);
-    if (entry.isSymbolicLink()) {
+    // A name that is not in UTF-8 cannot be opened by this path, so what is inside stays unknown: as good as a link.
+    if (entry.isSymbolicLink() || entry.name.includes("\uFFFD")) {
       return [path];
     }
     return entry.isDirectory() && entry.name !== "node_modules" && entry.name !== ".git" ? linksIn(path) : [];

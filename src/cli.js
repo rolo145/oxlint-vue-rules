@@ -69,8 +69,12 @@ const nameOf = (file) => withSlashes(relative(cwd, file));
 /** A path as an ignore pattern that matches only this path. */
 const asPattern = (file) => `/${nameOf(file).replace(/[\\*?[\]{}!# ]/g, "\\$&")}`;
 
-/** Whether a terminal code only changes colors or weight, and does not hide the text (8). */
-const isColor = (code) => code[0] === "\u001B" && !code.replaceAll(/[34]8;(?:5;\d+|2;\d+;\d+;\d+)/g, "0").slice(2, -1).split(";").some((part) => Number(part) === 8);
+/** What terminal codes may do here: reset, bold, dim, italic, underline and the sixteen colors, as oxlint writes them. */
+const COLOR_CODES = new Set(["", "0", "1", "2", "3", "4", "22", "23", "24", "39", "49",
+  ...[30, 40, 90, 100].flatMap((first) => Array.from({ length: 8 }, (_code, index) => String(first + index)))]);
+
+/** Whether a terminal code only changes colors or weight. Anything else, such as hidden text (8), is shown as text. */
+const isColor = (code) => code[0] === "\u001B" && code.slice(2, -1).split(";").every((part) => COLOR_CODES.has(part));
 
 /**
  * Names in the checked code may hold codes that control the terminal, hide text or turn its direction: shows them as
@@ -160,7 +164,7 @@ async function fixScripts() {
     stop(`--fix does not write through symbolic links, and this one is outside the project: ${outside[0]}. Run vue-lint in its own folder.`);
   }
   // An ignore pattern cannot name these exactly, so oxlint would write through them.
-  const odd = links.find((link) => /\\|\s(?:\/|$)/.test(nameOf(link).replaceAll(/ (?=\/|$)/g, "_")));
+  const odd = links.find((link) => /\\|\uFFFD|\s(?:\/|$)/.test(nameOf(link).replaceAll(/ (?=\/|$)/g, "_")));
   if (odd) {
     stop(`--fix does not write through symbolic links, and the name of this one cannot be left out: ${nameOf(odd)}. Rename or remove it.`);
   }
