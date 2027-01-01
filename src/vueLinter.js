@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { globSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
-import { dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { RuleRunner } from "./engine/index.js";
+import { ignoredBy } from "./ignored.js";
 
 /**
  * Checks what oxlint cannot see in .vue files: templates and the file as a whole. The rules are eslint-plugin-vue's,
@@ -114,8 +115,9 @@ export function findLinks(paths, cwd) {
   return [...new Set(found)];
 }
 
-/** The .vue files under the paths, without what git ignores. */
-export function findVueFiles(paths, cwd, ignore = []) {
+/** The .vue files under the paths, without what git ignores and what the config's ignorePatterns leave out. */
+export function findVueFiles(paths, cwd, ignorePatterns = []) {
+  const isIgnored = ignoredBy(ignorePatterns);
   const found = paths.flatMap((path) => {
     const absolute = resolve(cwd, path);
     if (statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
@@ -130,7 +132,7 @@ export function findVueFiles(paths, cwd, ignore = []) {
     }
   });
   return [...new Set(found)]
-    .filter((file) => !ignore.some((glob) => matchesGlob(relative(cwd, file).replaceAll("\\", "/"), glob)))
+    .filter((file) => !isIgnored(relative(cwd, file).replaceAll("\\", "/")))
     .filter((file) => statSync(file, { throwIfNoEntry: false }))
     .sort();
 }
